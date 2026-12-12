@@ -5,19 +5,23 @@ plugins {
 
 android {
     namespace 'com.dsh.mobile'
-    compileSdk 35 // 升级以支持 Android 15+ 的 onTimeout API
+    compileSdk 35
 
     defaultConfig {
         applicationId "com.dsh.mobile"
         minSdk 24
-        targetSdk 28 // 维持 28 保证 Node 二进制可执行
+        targetSdk 35 // 严格遵循现代 Android 安全模型
         versionCode 1
-        versionName "1.0-P0"
+        versionName "2.0-Modern"
     }
 
     buildTypes {
         debug {
-            minifyEnabled true
+            minifyEnabled false // Debug 模式关闭混淆，加速编译
+            shrinkResources false
+        }
+        release {
+            minifyEnabled true  // 仅 Release 模式开启
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -40,4 +44,8 @@ dependencies {
     implementation 'androidx.core:core-ktx:1.12.0'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'androidx.webkit:webkit:1.8.0'
+    // 引入现代化架构组件
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.7.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.7.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
 }
