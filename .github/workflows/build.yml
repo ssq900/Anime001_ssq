@@ -29,12 +29,21 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
-      - name: Fetch Node.js and inject into jniLibs
+      # ---------- 缓存相关步骤开始 ----------
+
+      - name: Restore Node.js Binary Cache
+        id: node-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: app/src/main/assets/node
+          # 当 workflow 文件变动时，自动使缓存失效并重新下载
+          key: termux-node-${{ runner.os }}-${{ hashFiles('.github/workflows/build.yml') }}
+
+      - name: Fetch Node.js (aarch64) from Termux repository
+        if: steps.node-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          
-          # 创建存放原生库的目录
-          mkdir -p app/src/main/jniLibs/arm64-v8a
+          mkdir -p app/src/main/assets
 
           BASE="https://packages-cf.termux.dev/apt/termux-main"
 
@@ -55,22 +64,33 @@ jobs:
           echo "nodejs package path: ${PKG_PATH}"
           curl -fsSL "${BASE}/${PKG_PATH}" -o node.deb
 
-          # 解包 deb 文件
           ar x node.deb
           tar -xf data.tar.xz
 
-          # 核心提速：将 Node 二进制放入 jniLibs 并重命名为 libnode.so
-          # Android 系统会在安装时自动解压并赋予可执行权限
-          cp data/data/com.termux/files/usr/bin/node app/src/main/jniLibs/arm64-v8a/libnode.so
-          chmod +x app/src/main/jniLibs/arm64-v8a/libnode.so
-          
-          echo "::group::Check binary"
-          ls -lh app/src/main/jniLibs/arm64-v8a/
-          file app/src/main/jniLibs/arm64-v8a/libnode.so || true
-          echo "::endgroup::"
+          cp data/data/com.termux/files/usr/bin/node app/src/main/assets/node
+          chmod +x app/src/main/assets/node
+          file app/src/main/assets/node || true
 
-          # 清理临时文件
           rm -rf data node.deb data.tar.xz control.tar.xz debian-binary Packages
+
+      - name: Save Node.js Binary Cache
+        if: steps.node-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: app/src/main/assets/node
+          key: termux-node-${{ runner.os }}-${{ hashFiles('.github/workflows/build.yml') }}
+
+      - name: Cache Gradle Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      # ---------- 缓存相关步骤结束 ----------
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew

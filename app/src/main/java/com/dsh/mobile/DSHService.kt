@@ -27,7 +27,26 @@ class DSHService : Service() {
             startNode(node, home)
             startWatchdog(node.absolutePath, home)
         }
+        // 返回 START_STICKY，但在超时被杀后要防止系统死循环重启
         return START_STICKY
+    }
+
+    // Android 15+ 专用回调：前台服务超时（如 dataSync 超过 6 小时）
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            super.onTimeout(startId, fgsType)
+        }
+        // 超时后必须自行停止服务，否则系统会抛出 RemoteServiceException 导致应用崩溃
+        stopSelf()
+        
+        // 通知用户引擎已被系统回收
+        val nm = getSystemService(NotificationManager::class.java)
+        val timeoutNotification = Notification.Builder(this, "dsh_ch")
+            .setContentTitle("DSH 引擎已休眠")
+            .setContentText("由于系统后台时长限制，引擎已停止。请重新打开 App 恢复运行。")
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .build()
+        nm.notify(2, timeoutNotification)
     }
 
     private fun startNode(node: File, home: File) {
@@ -57,9 +76,8 @@ class DSHService : Service() {
     private fun buildNotification(): Notification {
         val ch = "dsh_ch"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(ch, "DSH", NotificationManager.IMPORTANCE_LOW)
-            )
+            val channel = NotificationChannel(ch, "DSH", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         return Notification.Builder(this, ch)
             .setContentTitle("DSH Mobile").setContentText("引擎运行中")
