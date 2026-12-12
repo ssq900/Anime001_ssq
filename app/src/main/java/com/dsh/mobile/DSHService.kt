@@ -12,6 +12,8 @@ import java.io.File
 class DSHService : Service() {
 
     private var process: Process? = null
+    private var watchdog: Thread? = null
+    @Volatile private var running = true
 
     override fun onCreate() {
         super.onCreate()
@@ -20,49 +22,53 @@ class DSHService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (process == null || !process!!.isAlive) {
-            // 开启纯后台线程，绝不阻塞主线程一毫秒
-            Thread {
-                val node = TermuxInstaller.install(this)
-                val home = File(filesDir, "home")
-                
-                // 内存级启动：直接在命令行内联 JS 代码，实现 0 磁盘 IO
-                val jsCode = "const http=require('http');http.createServer((q,r)=>{r.writeHead(200,{'Content-Type':'text/html;charset=utf-8'});r.end('<body style=\"background:#0f172a;color:#fff;display:flex;justify-content:center;align-items:center;height:100vh;font-family:sans-serif\"><h1>⚡ DSH Turbo</h1></body>')}).listen(3080,'127.0.0.1')"
-                
-                // V8 引擎火力全开参数
-                val pb = ProcessBuilder(
-                    node.absolutePath,
-                    "--max-semi-space-size=16", // 减少新生代 GC 频率
-                    "--max-old-space-size=512", // 固定老生代大小
-                    "--no-warnings",            // 禁止输出警告
-                    "--no-deprecation",
-                    "-e", jsCode                // 内存执行
-                )
-                pb.directory(home)
-                
-                // 抛弃所有输出流，防止 I/O 阻塞导致的卡顿
-                pb.redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                pb.redirectError(ProcessBuilder.Redirect.DISCARD)
-
-                process = pb.start()
-            }.start()
+            val node = TermuxInstaller.install(this)
+            val home = File(filesDir, "home")
+            startNode(node, home)
+            startWatchdog(node.absolutePath, home)
         }
         return START_STICKY
     }
 
+    private fun startNode(node: File, home: File) {
+        val js = "require('http').createServer((q,r)=>{r.writeHead(200,{'Content-Type':'text/html;charset=utf-8'});r.end('<h1>DSH Mobile</h1>')}).listen(3080,'127.0.0.1')"
+        val pb = ProcessBuilder(
+            node.absolutePath,
+            "--max-old-space-size=512", "--no-warnings", "-e", js
+        ).directory(home)
+        pb.redirectOutput(ProcessBuilder.Redirect.DISCARD)
+        pb.redirectError(ProcessBuilder.Redirect.DISCARD)
+        process = pb.start()
+    }
+
+    private fun startWatchdog(nodePath: String, home: File) {
+        watchdog = Thread {
+            while (running) {
+                if (process == null || !process!!.isAlive) {
+                    Thread.sleep(1000)
+                    if (!running) break
+                    try { startNode(File(nodePath), home) } catch (_: Exception) { Thread.sleep(2000) }
+                }
+                Thread.sleep(3000)
+            }
+        }.also { it.isDaemon = true; it.start() }
+    }
+
     private fun buildNotification(): Notification {
-        val channelId = "dsh_channel"
+        val ch = "dsh_ch"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(channelId, "DSH Engine", NotificationManager.IMPORTANCE_MIN)
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(ch, "DSH", NotificationManager.IMPORTANCE_LOW)
+            )
         }
-        return Notification.Builder(this, channelId)
-            .setContentTitle("DSH Mobile")
-            .setContentText("Turbo 引擎运行中")
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .build()
+        return Notification.Builder(this, ch)
+            .setContentTitle("DSH Mobile").setContentText("引擎运行中")
+            .setSmallIcon(android.R.drawable.stat_sys_download).build()
     }
 
     override fun onDestroy() {
+        running = false
+        watchdog?.interrupt()
         process?.destroy()
         super.onDestroy()
     }
