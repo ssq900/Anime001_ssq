@@ -20,23 +20,26 @@ class DSHService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (process == null || !process!!.isAlive) {
-            // 异步执行解压，避免 ANR
+            // 开启纯后台线程，绝不阻塞主线程一毫秒
             Thread {
                 val node = TermuxInstaller.install(this)
                 val home = File(filesDir, "home")
                 
-                // 提速核心：注入 Node V8 引擎的极致优化参数
+                // 内存级启动：直接在命令行内联 JS 代码，实现 0 磁盘 IO
+                val jsCode = "const http=require('http');http.createServer((q,r)=>{r.writeHead(200,{'Content-Type':'text/html;charset=utf-8'});r.end('<body style=\"background:#0f172a;color:#fff;display:flex;justify-content:center;align-items:center;height:100vh;font-family:sans-serif\"><h1>⚡ DSH Turbo</h1></body>')}).listen(3080,'127.0.0.1')"
+                
+                // V8 引擎火力全开参数
                 val pb = ProcessBuilder(
                     node.absolutePath,
-                    "--max-old-space-size=512", // 限制内存，避免 GC 抖动
-                    "--jitless",                // 关闭 JIT，加快冷启动速度（视版本而定）
-                    "--v8-pool-size=4",         // 限制线程池
-                    "server.js"
+                    "--max-semi-space-size=16", // 减少新生代 GC 频率
+                    "--max-old-space-size=512", // 固定老生代大小
+                    "--no-warnings",            // 禁止输出警告
+                    "--no-deprecation",
+                    "-e", jsCode                // 内存执行
                 )
                 pb.directory(home)
-                pb.redirectErrorStream(true)
                 
-                // 将 Node 的 stdout/stderr 丢弃，避免管道阻塞导致卡顿
+                // 抛弃所有输出流，防止 I/O 阻塞导致的卡顿
                 pb.redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 pb.redirectError(ProcessBuilder.Redirect.DISCARD)
 
@@ -49,14 +52,12 @@ class DSHService : Service() {
     private fun buildNotification(): Notification {
         val channelId = "dsh_channel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId, "DSH Service", NotificationManager.IMPORTANCE_MIN // 降低优先级
-            )
+            val channel = NotificationChannel(channelId, "DSH Engine", NotificationManager.IMPORTANCE_MIN)
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         return Notification.Builder(this, channelId)
             .setContentTitle("DSH Mobile")
-            .setContentText("引擎运行中")
+            .setContentText("Turbo 引擎运行中")
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .build()
     }
