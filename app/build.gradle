@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.dsh.mobile'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.dsh.mobile"
+        minSdk 24
+        targetSdk 28
+        versionCode 1
+        versionName "1.0"
+        ndk {
+            // 仅编译 arm64-v8a 架构
+            abiFilters 'arm64-v8a'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    // ==========================================
+    // 核心修改：防止 Android 压缩和重命名 JNI 库
+    // ==========================================
+    packagingOptions {
+        jniLibs {
+            // 保持旧版打包方式，确保 libnode.so 解压到 nativeLibraryDir 后具有可执行权限
+            useLegacyPackaging = true
+        }
+        // 确保编译时不会自动剥离二进制文件（防止 Node 无法运行）
+        doNotStrip "**/libnode.so"
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core-ktx:1.12.0'
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'androidx.webkit:webkit:1.8.0'
+}
