@@ -1,0 +1,98 @@
+# DSH Mobile：本机优先架构与实施路线
+
+## 产品目标
+
+DSH Mobile 从“连接电脑端 HTTPS 工作台的客户端”升级为“本机优先、远程可选的 Android AI 工作站”。
+
+首次启动应允许用户选择：
+- **本机模式**：在手机内安装并运行 DSH 引擎；不要求电脑在线或配置电脑 HTTPS。
+- **远程模式**：连接用户自己的电脑或服务器。
+- **混合模式**：本机与远程主机并列管理，可按工作区切换。
+
+本机运行不等于完全离线：Agent 引擎和项目文件可以留在手机，但模型请求仍由用户配置的模型提供方处理，通常需要网络并可能产生费用。
+
+## 目标架构
+
+```text
+Android UI
+  ├─ Host Registry / Active Host
+  │    ├─ LocalHost -> LocalRuntimeController -> PRoot Linux -> Node.js -> DSH
+  │    └─ RemoteHost -> HTTPS / SSH / encrypted tunnel -> DSH
+  └─ DshClient (typed RPC + multiplexed event stream)
+       ├─ sessions / prompts / events
+       ├─ files / workspaces / git
+       ├─ tools / approvals / questions
+       └─ plugins / skills / diagnostics
+```
+
+本机和远程必须复用同一套类型化 DSH 客户端协议。传输层不同，业务层不能分叉；不得通过猜测接口或静态假数据伪造会话、任务、审批或插件状态。
+
+## Android 兼容策略
+
+- Standard 维持 minSdk 24，继续支持 Android 7.0/7.1 远程工作台模式。
+- 本机 Linux/DSH 运行时作为 API 26+ 能力单独启用；设备不满足条件时仍可使用远程模式。
+- 运行时安装器必须先检查 ABI、可用存储、内存和系统版本；不支持的设备应给出原因，不能让主应用崩溃。
+- 本机运行时的下载、校验、解压、升级与恢复必须独立于 APK 生命周期。
+
+## 分阶段实施
+
+### 阶段 0：架构与状态基础（本次开始）
+
+- 定义运行时生命周期状态机和合法状态转换。
+- 明确 APK、Linux rootfs、Node/DSH 引擎、用户数据四层的独立生命周期。
+- 设计 API 24 远程兼容与 API 26+ 本机能力隔离。
+- 建立单元测试，避免 UI 直接操纵进程或安装目录。
+
+### 阶段 1：运行时安装与进程托管
+
+- 选择可审计的 PRoot 启动方案和可复现的 rootfs/toolchain 构建方式。
+- 为每个运行时发布带版本、ABI、文件长度和 SHA-256 的可信清单。
+- 使用 staging 目录下载和解压；完整校验成功后原子切换，失败保留旧环境。
+- 通过 Android 前台服务管理进程、日志、停止、崩溃检测和恢复；不承诺 Android 系统永不回收进程。
+- 不在主线程执行下载、解压或进程 I/O。
+
+### 阶段 2：本机 DSH 客户端
+
+- 先读取并实现 DSH 官方类型化 RPC 与 multiplexed stream 契约。
+- 建立 LocalHost 的 loopback 认证；本地端口只绑定 127.0.0.1，不监听局域网。
+- 远程和本机共用会话、事件、文件与错误模型。
+- 不把 WebView 当作唯一主界面。
+
+### 阶段 3：移动工作站体验
+
+- 原生会话列表、消息流、停止/继续/插话。
+- 工具调用、审批与提问卡片；默认拒绝高风险操作，展示完整影响范围。
+- 工作区文件浏览、编辑、Git 状态/diff/提交。
+- Skills/MCP/插件目录、权限说明和按需启用。
+- 后台任务通知、日志、诊断、数据导出和备份恢复。
+
+### 阶段 4：远程与混合体验
+
+- 保留 HTTPS 工作台，逐步补充 SSH/加密隧道。
+- 主机切换不混淆会话、凭据和工作区归属。
+- 本机任务和远程任务统一呈现，但明确标注执行主机。
+
+## 安全与可靠性不变量
+
+1. 只执行应用管理目录内经校验的运行时文件；禁止从不可信路径执行二进制。
+2. 清单校验失败、ABI 不匹配、空间不足或升级状态不明时 fail closed。
+3. 安装/升级使用 staging + 原子切换；不得覆盖用户工作区。
+4. 卸载/重置前必须明确说明会删除哪些会话、配置和项目文件，并提供导出途径。
+5. 工具审批与沙箱是两个独立边界。PRoot 不是安全沙箱，不能把“容器内 root”宣传为 Android root 或强隔离。
+6. 本机服务只监听 loopback；访问凭据使用随机高熵令牌并限制文件权限。
+7. 前台服务和通知用于提升后台存活概率，不承诺绕过 Android 厂商省电策略。
+8. 不自动重放结果未知的写操作、命令或模型工具调用。
+
+## 上游参考与许可证
+
+DSH Go 的公开实现可用于理解本机 PRoot/Ubuntu/Node 生命周期和本机/远程统一客户端的产品设计，但其仓库采用 AGPL-3.0。当前 DSH Mobile 不直接复制或改编其 Kotlin/Dart 源码、构建脚本或打包产物。若未来决定复用或移植 AGPL 组件，必须先评估整个分发组合的许可证义务并明确选择兼容的发布策略。
+
+参考：
+- https://github.com/ccch1mneyyy/dsh-Go
+- https://github.com/ccch1mneyyy/dsh-Go/blob/main/docs/architecture.md
+- https://github.com/ccch1mneyyy/dsh-Go/blob/main/docs/guide/zh/03-engine-hosts.md
+- https://github.com/deepseek-ai/deepseek-harness
+
+## 当前交付边界
+
+本次提交建立状态机与架构契约，不代表本机 Linux/DSH 引擎已经安装或运行。只有阶段 1、阶段 2 的真实设备验收完成后，才可以把“本机模式”标记为可用。
