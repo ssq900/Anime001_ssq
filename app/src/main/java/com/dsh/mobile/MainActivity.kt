@@ -44,7 +44,10 @@ class MainActivity : AppCompatActivity() {
         })
 
         addressInput = EditText(this).apply {
-            singleLine = true
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_URI
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
             textSize = 14f
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
@@ -187,8 +190,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (::webView.isInitialized) {
-            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
             webView.stopLoading()
+            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
             webView.destroy()
         }
         super.onDestroy()
