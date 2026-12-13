@@ -48,6 +48,7 @@ class MainActivity : AppCompatActivity() {
             .build()
     }
     private var probeCall: Call? = null
+    private var fileChooserCallback: android.webkit.ValueCallback<Array<Uri>>? = null
     private var retryRunnable: Runnable? = null
     private var retryAttempt = 0
     private var activeEndpoint: String? = null
@@ -164,6 +165,24 @@ class MainActivity : AppCompatActivity() {
             android.webkit.CookieManager.getInstance().setAcceptCookie(true)
             android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
             webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    view: WebView?,
+                    filePathCallback: android.webkit.ValueCallback<Array<Uri>>?,
+                    fileChooserParams: WebChromeClient.FileChooserParams?
+                ): Boolean {
+                    if (filePathCallback == null || fileChooserParams == null) return false
+                    fileChooserCallback?.onReceiveValue(null)
+                    fileChooserCallback = filePathCallback
+                    return try {
+                        startActivityForResult(fileChooserParams.createIntent(), REQUEST_FILE_CHOOSER)
+                        true
+                    } catch (_: Exception) {
+                        fileChooserCallback = null
+                        filePathCallback.onReceiveValue(null)
+                        false
+                    }
+                }
+
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     progressBar.progress = newProgress
                     progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
@@ -428,6 +447,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    @Deprecated("Use Activity Result APIs when the app's activity contract is migrated.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_FILE_CHOOSER) {
+            val callback = fileChooserCallback
+            fileChooserCallback = null
+            val results = if (resultCode == RESULT_OK) {
+                WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+            } else {
+                null
+            }
+            callback?.onReceiveValue(results)
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onResume() {
         super.onResume()
         resumed = true
@@ -451,6 +487,8 @@ class MainActivity : AppCompatActivity() {
         destroyed = true
         cancelScheduledRetry()
         probeCall?.cancel()
+        fileChooserCallback?.onReceiveValue(null)
+        fileChooserCallback = null
         handler.removeCallbacksAndMessages(null)
         if (::webView.isInitialized) {
             webView.stopLoading()
@@ -465,6 +503,7 @@ class MainActivity : AppCompatActivity() {
         private const val BG = 0xFF0F172A.toInt()
         private const val SURFACE = 0xFF1E293B.toInt()
         private const val DIM = 0xFF94A3B8.toInt()
+        private const val REQUEST_FILE_CHOOSER = 2001
         private val RETRY_DELAYS = longArrayOf(2_000, 4_000, 8_000, 16_000, 30_000)
     }
 }
