@@ -1,5 +1,6 @@
 package com.dsh.mobile
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
@@ -49,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     }
     private var probeCall: Call? = null
     private var fileChooserCallback: android.webkit.ValueCallback<Array<Uri>>? = null
+    private var pendingAudioPermission: android.webkit.PermissionRequest? = null
     private var retryRunnable: Runnable? = null
     private var retryAttempt = 0
     private var activeEndpoint: String? = null
@@ -181,6 +183,32 @@ class MainActivity : AppCompatActivity() {
                         filePathCallback.onReceiveValue(null)
                         false
                     }
+                }
+
+                override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
+                    runOnUiThread {
+                        val expected = activeEndpoint?.let(Uri::parse)
+                        val origin = Uri.parse(request.origin.toString())
+                        val resources = request.resources
+                        val audioOnly = resources.isNotEmpty() &&
+                            resources.all { it == android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE }
+                        if (expected == null || !sameOrigin(expected, origin) || !audioOnly) {
+                            request.deny()
+                            return@runOnUiThread
+                        }
+                        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            request.grant(arrayOf(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                        } else {
+                            pendingAudioPermission?.deny()
+                            pendingAudioPermission = request
+                            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC_PERMISSION)
+                        }
+                    }
+                }
+
+                override fun onPermissionRequestCanceled(request: android.webkit.PermissionRequest) {
+                    if (pendingAudioPermission === request) pendingAudioPermission = null
                 }
 
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -464,6 +492,33 @@ class MainActivity : AppCompatActivity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_MIC_PERMISSION) return
+        val request = pendingAudioPermission
+        pendingAudioPermission = null
+        val granted = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val expected = activeEndpoint?.let(Uri::parse)
+        val origin = request?.origin?.toString()?.let(Uri::parse)
+        val audioOnly = request?.resources?.let { resources ->
+            resources.isNotEmpty() && resources.all {
+                it == android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE
+            }
+        } == true
+        if (granted && request != null && expected != null && origin != null &&
+            sameOrigin(expected, origin) && audioOnly) {
+            request.grant(arrayOf(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+            statusText.text = "麦克风已授权，语音输入可用"
+        } else {
+            request?.deny()
+            if (request != null) statusText.text = "麦克风未授权，语音输入不可用"
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         resumed = true
@@ -489,6 +544,8 @@ class MainActivity : AppCompatActivity() {
         probeCall?.cancel()
         fileChooserCallback?.onReceiveValue(null)
         fileChooserCallback = null
+        pendingAudioPermission?.deny()
+        pendingAudioPermission = null
         handler.removeCallbacksAndMessages(null)
         if (::webView.isInitialized) {
             webView.stopLoading()
@@ -504,6 +561,7 @@ class MainActivity : AppCompatActivity() {
         private const val SURFACE = 0xFF1E293B.toInt()
         private const val DIM = 0xFF94A3B8.toInt()
         private const val REQUEST_FILE_CHOOSER = 2001
+        private const val REQUEST_MIC_PERMISSION = 2002
         private val RETRY_DELAYS = longArrayOf(2_000, 4_000, 8_000, 16_000, 30_000)
     }
 }
