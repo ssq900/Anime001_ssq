@@ -106,6 +106,16 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             setTypeface(null, android.graphics.Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        if (BuildConfig.FLAVOR == "tailscale") {
+            header.addView(Button(this).apply {
+                text = "隧道"
+                setOnClickListener {
+                    runCatching {
+                        startActivity(Intent().setClassName(packageName, "com.dsh.mobile.TunnelControlActivity"))
+                    }.onFailure { Toast.makeText(this@MainActivity, "隧道模块启动失败：${it.message}", Toast.LENGTH_LONG).show() }
+                }
+            })
+        }
         header.addView(Button(this).apply {
             text = "连接列表"
             setOnClickListener { showSavedEndpoints() }
@@ -662,6 +672,14 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         resumed = true
         if (::webView.isInitialized) webView.onResume()
+        val discovered = getSharedPreferences("dsh_mobile", MODE_PRIVATE)
+            .getString("discovered_endpoint", null)
+        if (!discovered.isNullOrBlank()) {
+            getSharedPreferences("dsh_mobile", MODE_PRIVATE).edit()
+                .remove("discovered_endpoint").apply()
+            addressInput.setText(discovered)
+            connectToWorkspace()
+        }
     }
 
     override fun onPause() {

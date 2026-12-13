@@ -10,42 +10,82 @@ on:
 permissions:
   contents: read
 
-# A push to a PR branch and the corresponding pull_request event should share
-# one concurrency slot. This prevents duplicate Android builds from competing
-# for Gradle/Maven downloads and cancelling each other unpredictably.
 concurrency:
   group: dsh-mobile-build-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  standard:
+    name: Standard API 24+ build and tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-34 build-tools;34.0.0"
-
-      - name: Build debug APK
+      - name: Build and test Standard flavor
         uses: gradle/gradle-build-action@v3
         with:
           gradle-version: "8.2"
-          arguments: testDebugUnitTest assembleDebug --no-daemon --stacktrace --max-workers=2
-
-      - name: Upload APK
+          arguments: testStandardDebugUnitTest assembleStandardDebug --no-daemon --stacktrace --max-workers=2
+      - name: Upload Standard APK
         uses: actions/upload-artifact@v4
         with:
-          name: dsh-mobile-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: dsh-mobile-standard-api24
+          path: app/build/outputs/apk/standard/debug/app-standard-debug.apk
+          retention-days: 30
+          if-no-files-found: error
+
+  tailscale:
+    name: Build Tailscale API 26+ flavor with official libtailscale
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout DSH Mobile
+        uses: actions/checkout@v4
+      - name: Checkout pinned official Tailscale Android source
+        uses: actions/checkout@v4
+        with:
+          repository: tailscale/tailscale-android
+          ref: 9f5a8e8434b3ecdf99b248d7de67f6b66da47d22
+          path: tailscale-android
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Build official libtailscale AAR
+        shell: bash
+        run: |
+          cd tailscale-android
+          make androidsdk
+          make libtailscale GOMOBILE_TARGET=android
+      - name: Stage libtailscale AAR
+        run: |
+          mkdir -p app/libs
+          cp tailscale-android/android/libs/libtailscale.aar app/libs/libtailscale.aar
+          sha256sum app/libs/libtailscale.aar | tee app/libs/libtailscale.aar.sha256
+      - name: Build Tailscale flavor
+        uses: gradle/gradle-build-action@v3
+        with:
+          gradle-version: "8.2"
+          arguments: testTailscaleDebugUnitTest assembleTailscaleDebug --no-daemon --stacktrace --max-workers=2
+      - name: Upload Tailscale APK and AAR checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-mobile-tailscale-api26
+          path: |
+            app/build/outputs/apk/tailscale/debug/app-tailscale-debug.apk
+            app/libs/libtailscale.aar.sha256
           retention-days: 30
           if-no-files-found: error
