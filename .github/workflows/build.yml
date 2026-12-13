@@ -10,8 +10,11 @@ on:
 permissions:
   contents: read
 
+# A push to a PR branch and the corresponding pull_request event should share
+# one concurrency slot. This prevents duplicate Android builds from competing
+# for Gradle/Maven downloads and cancelling each other unpredictably.
 concurrency:
-  group: dsh-mobile-build-${{ github.ref }}
+  group: dsh-mobile-build-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -37,7 +40,7 @@ jobs:
         uses: gradle/gradle-build-action@v3
         with:
           gradle-version: "8.2"
-          arguments: assembleDebug --no-daemon --stacktrace
+          arguments: assembleDebug --no-daemon --stacktrace --max-workers=2
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
