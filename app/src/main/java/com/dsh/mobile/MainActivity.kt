@@ -48,8 +48,30 @@ class MainActivity : AppCompatActivity() {
             .followSslRedirects(false)
             .build()
     }
+    private data class PendingDownload(
+        val url: String,
+        val filename: String,
+        val mimeType: String?,
+        val userAgent: String?,
+        val cookie: String?,
+        val referer: String
+    )
+
     private var probeCall: Call? = null
     private var fileChooserCallback: android.webkit.ValueCallback<Array<Uri>>? = null
+    private var pendingDownload: PendingDownload? = null
+    @Volatile private var activeDownloadCall: Call? = null
+    @Volatile private var downloadInProgress = false
+    private val downloadExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val downloadClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .callTimeout(0, TimeUnit.MILLISECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
     private var pendingAudioPermission: android.webkit.PermissionRequest? = null
     private var retryRunnable: Runnable? = null
     private var retryAttempt = 0
@@ -287,6 +309,9 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            prepareDownload(url, userAgent, contentDisposition, mimeType)
+        }
         root.addView(webView, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
@@ -473,10 +498,124 @@ class MainActivity : AppCompatActivity() {
             firstPort == secondPort
     }
 
+    private fun prepareDownload(
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?
+    ) {
+        val endpoint = activeEndpoint?.let(Uri::parse)
+        val target = Uri.parse(url)
+        if (endpoint == null || !target.scheme.equals("https", true) ||
+            target.host.isNullOrBlank() || target.userInfo != null || !sameOrigin(endpoint, target)) {
+            Toast.makeText(this, "为保护登录凭据，只允许下载当前工作台同源 HTTPS 文件", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (downloadInProgress || pendingDownload != null) {
+            Toast.makeText(this, "当前已有下载任务，请稍后再试", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val filename = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType)
+        val cookie = android.webkit.CookieManager.getInstance().getCookie(url)
+        pendingDownload = PendingDownload(
+            url = url,
+            filename = filename,
+            mimeType = mimeType,
+            userAgent = userAgent,
+            cookie = cookie,
+            referer = activeEndpoint.orEmpty()
+        )
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mimeType?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+            putExtra(Intent.EXTRA_TITLE, filename)
+        }
+        try {
+            startActivityForResult(intent, REQUEST_SAVE_DOWNLOAD)
+            statusText.text = "请选择下载文件的保存位置"
+        } catch (_: Exception) {
+            pendingDownload = null
+            Toast.makeText(this, "无法打开系统文件保存窗口", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun startDownload(download: PendingDownload, destination: Uri) {
+        downloadInProgress = true
+        statusText.text = "正在下载：${download.filename}"
+        downloadExecutor.execute {
+            val builder = Request.Builder().url(download.url).get()
+                .header("Referer", download.referer)
+            download.userAgent?.takeIf { it.isNotBlank() }?.let { builder.header("User-Agent", it) }
+            download.cookie?.takeIf { it.isNotBlank() }?.let { builder.header("Cookie", it) }
+            val call = downloadClient.newCall(builder.build())
+            activeDownloadCall = call
+            try {
+                call.execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IOException("下载请求失败（HTTP ${response.code}），请检查登录状态")
+                    }
+                    val body = response.body ?: throw IOException("服务器没有返回文件内容")
+                    val total = body.contentLength()
+                    val output = contentResolver.openOutputStream(destination, "wt")
+                        ?: throw IOException("无法写入所选文件")
+                    output.use { sink ->
+                        body.byteStream().use { source ->
+                            val buffer = ByteArray(64 * 1024)
+                            var copied = 0L
+                            var lastUpdate = 0L
+                            while (true) {
+                                val count = source.read(buffer)
+                                if (count < 0) break
+                                sink.write(buffer, 0, count)
+                                copied += count
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (now - lastUpdate >= 500) {
+                                    lastUpdate = now
+                                    val progress = if (total > 0) "（${(copied * 100 / total).toInt()}%）" else ""
+                                    runOnUiThread {
+                                        if (!destroyed) statusText.text = "正在下载：${download.filename} $progress"
+                                    }
+                                }
+                            }
+                            sink.flush()
+                        }
+                    }
+                }
+                runOnUiThread {
+                    if (!destroyed) {
+                        statusText.text = "下载完成：${download.filename}"
+                        Toast.makeText(this, "文件已保存", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (error: Exception) {
+                if (!call.isCanceled()) {
+                    runOnUiThread {
+                        if (!destroyed) statusText.text = "下载失败：${error.localizedMessage ?: "未知错误"}"
+                    }
+                }
+            } finally {
+                activeDownloadCall = null
+                downloadInProgress = false
+            }
+        }
+    }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     @Deprecated("Use Activity Result APIs when the app's activity contract is migrated.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_SAVE_DOWNLOAD) {
+            val download = pendingDownload
+            pendingDownload = null
+            val destination = if (resultCode == RESULT_OK) data?.data else null
+            if (download != null && destination != null) {
+                startDownload(download, destination)
+            } else if (!destroyed) {
+                statusText.text = "已取消下载"
+            }
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
         if (requestCode == REQUEST_FILE_CHOOSER) {
             val callback = fileChooserCallback
             fileChooserCallback = null
@@ -538,10 +677,22 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    @Deprecated("Use the platform back dispatcher when navigation is migrated.")
+    override fun onBackPressed() {
+        if (::webView.isInitialized && webView.canGoBack()) {
+            webView.goBack()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
     override fun onDestroy() {
         destroyed = true
         cancelScheduledRetry()
         probeCall?.cancel()
+        activeDownloadCall?.cancel()
+        downloadExecutor.shutdownNow()
+        pendingDownload = null
         fileChooserCallback?.onReceiveValue(null)
         fileChooserCallback = null
         pendingAudioPermission?.deny()
@@ -562,6 +713,7 @@ class MainActivity : AppCompatActivity() {
         private const val DIM = 0xFF94A3B8.toInt()
         private const val REQUEST_FILE_CHOOSER = 2001
         private const val REQUEST_MIC_PERMISSION = 2002
+        private const val REQUEST_SAVE_DOWNLOAD = 2003
         private val RETRY_DELAYS = longArrayOf(2_000, 4_000, 8_000, 16_000, 30_000)
     }
 }
