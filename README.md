@@ -23,14 +23,16 @@ DSH Mobile 是 Android 端的 DeepSeek Harness 移动工作台客户端，不是
 
 ## 下一阶段路线
 
-1. **隧道与发现**：评估并集成受支持的 Tailscale Android SDK / libtailscale 构建产物；实现登录、VPN 生命周期、MagicDNS peer discovery 和端点指纹探测。
+1. **隧道与发现**：独立 Tailscale flavor，应用内登录、专用 VPN 生命周期、MagicDNS peer discovery 和端点身份校验。
 2. **工作台桥接**：确定 PC 插件接口、认证 Cookie 生命周期、SSE/WebSocket 透传与本地回环代理的兼容协议。
 3. **会话与任务**：以真实 DSH Web API/事件流为依据实现会话列表、消息流、子智能体与后台任务状态。
 4. **文件传输**：用户选择器、多文件队列、分块上传、偏移确认、断点恢复及重复提交保护。
 5. **工具审批与插件**：显示真实调用参数与权限范围，支持一次性/持久授权、拒绝和审计记录。
+6. **质量**：协议契约测试、网络切换/弱网测试、真机兼容测试、Debug/Release 双构建与签名验证。
 
 当前文件传输能力边界：文件选择和同源下载已接入 Android 系统选择器；大文件分块上传、断点续传、下载断点恢复仍未实现，需与 PC 插件及 DSH 端传输协议一起完成。
-6. **质量**：协议契约测试、网络切换/弱网测试、真机兼容测试、Debug/Release 双构建与签名验证。
+
+Tailscale 集成约束和验收标准见 [docs/TAILSCALE_INTEGRATION.md](docs/TAILSCALE_INTEGRATION.md)。该文档是设计方案，不代表隧道功能已经实现。
 
 ## 构建
 
@@ -42,7 +44,7 @@ gradle assembleDebug
 
 APK 输出：app/build/outputs/apk/debug/app-debug.apk。
 
-最低 Android 版本：API 24。
+最低 Android 版本：API 24。CI 对同一 PR 分支的 push 与 pull_request 事件使用同一并发组，避免重复构建；Gradle worker 限制为 2，降低依赖下载高峰时的资源竞争。
 
 ## 安全原则
 
