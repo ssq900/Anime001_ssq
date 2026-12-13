@@ -409,7 +409,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSavedEndpoints() {
         val profiles = try {
-            endpointStore.list()
+            endpointStore.list().sortedWith(
+                compareByDescending<WorkspaceProfile> { it.lastUsedAt > 0L }
+                    .thenByDescending { it.lastUsedAt }
+            )
         } catch (e: Exception) {
             Toast.makeText(this, "连接数据无法解密：请检查设备安全存储状态", Toast.LENGTH_LONG).show()
             return
