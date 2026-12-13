@@ -1,33 +1,32 @@
 # DSH Mobile
 
-DeepSeek Harness 的第三方 Android 壳应用。WebView 加载本地 Node 服务，Node 运行时来自 Termux 仓库。
+DSH Mobile 是面向 Android 的 DSH（DeepSeek Harness）移动工作台客户端。它不是动漫播放器，也不包含动漫聚合、视频播放或番剧规则功能。
+
+## 当前状态
+
+当前版本提供安全的远程工作台 WebView 容器：
+- 配置并记住 DSH Web 工作台 HTTPS 地址；
+- WebView 导航限制在已配置的同源地址；
+- 禁用文件访问、内容访问和混合内容；
+- 不向远程网页注入 Android JavaScript 接口；
+- GitHub Actions 自动构建 Android Debug APK。
+
+> 重要：本仓库目前没有随包提供完整 DSH Harness / Node.js 运行时，也没有实现 DSH 专用会话、工具调用、插件或审批 RPC 协议。请先部署可访问的 DSH Web 工作台，再在应用中填写 HTTPS 地址。不会再把一个返回静态测试 HTML 的 Node HTTP 服务描述为完整 DSH 引擎。
 
 ## 构建
 
-```bash
-./gradlew assembleDebug
-### 17. `LICENSE`
+本项目使用 Android Gradle Plugin 8.2.2、Gradle 8.2 和 JDK 17。可在 Android Studio 中打开项目，或使用 CI 工作流构建：
 
 ```bash
-cat > LICENSE <<'EOF'
-MIT License
+gradle assembleDebug
+```
 
-Copyright (c) 2026 DSH Mobile Contributors
+APK 输出路径：`app/build/outputs/apk/debug/app-debug.apk`。
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+## 安全边界
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+- 远程连接必须使用 HTTPS。
+- WebView 不启用 file/content URL 访问，也不允许混合内容。
+- 页面导航限制在用户配置的同源站点。
+- 当前版本不提供任意 Shell 执行能力。
+- 请勿将未经信任的 DSH 服务端暴露到公网。

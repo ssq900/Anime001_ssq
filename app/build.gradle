@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace 'com.dsh.mobile'
-    compileSdk 35
+    compileSdk 34
 
     defaultConfig {
         applicationId "com.dsh.mobile"
         minSdk 24
-        targetSdk 35
-        versionCode 4
-        versionName "4.0-Titan"
+        targetSdk 34
+        versionCode 5
+        versionName "1.0.0"
     }
 
     buildTypes {
@@ -28,7 +28,6 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = '17' }
-    packagingOptions { jniLibs { useLegacyPackaging = true } }
 }
 
 dependencies {
