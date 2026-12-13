@@ -63,6 +63,16 @@ CI 编译成功不等于真实 tailnet 连接已在所有手机/网络上验证�
 
 详细架构、权限边界和验收条件见 [docs/TAILSCALE_INTEGRATION.md](docs/TAILSCALE_INTEGRATION.md)。
 
+
+## 移动端效率体验
+
+- 最近使用的工作台优先显示，减少重复查找。
+- WebView 下方提供后退、前进、刷新、返回工作台等单手操作。
+- 连接诊断显示 HTTP 状态、往返延迟、TLS 协议和密码套件；不展示凭据或响应正文。
+- 产品体验借鉴 Claude Code 的权限边界/会话连续性、Codex 的多任务/审查队列、Qwen Code 的计划模式/工具确认/MCP 扩展。具体可落地能力与依赖边界见 [docs/PRODUCT_EXPERIENCE.md](docs/PRODUCT_EXPERIENCE.md)。
+
+注意：原生会话收件箱、后台任务推送、工具审批队列、diff/检查点、Skills/MCP/插件管理需要 DSHgo PC 插件先提供真实的类型化桥接协议；在协议具备前，客户端不会伪造这些状态或执行任意 Shell。
+
 ## 安全原则
 
 - Standard 只允许 HTTPS 工作台地址；连接地址不允许嵌入用户名、密码、查询参数或 Token。
