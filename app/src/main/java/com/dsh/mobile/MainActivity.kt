@@ -83,6 +83,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = BG
+        window.navigationBarColor = SURFACE
         endpointStore = SecureEndpointStore(this)
         buildInterface()
         if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) {
