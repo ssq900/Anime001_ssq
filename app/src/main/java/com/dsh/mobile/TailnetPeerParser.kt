@@ -72,10 +72,13 @@ object TailnetPeerParser {
         val labels = value.split('.')
         if (labels.size < 3 || labels.any { label ->
                 label.isEmpty() || label.length > 63 ||
-                    !label.first().isLetterOrDigit() ||
-                    !label.last().isLetterOrDigit() ||
-                    label.any { !(it.isLetterOrDigit() || it == '-') }
+                    !isAsciiAlphaNumeric(label.first()) ||
+                    !isAsciiAlphaNumeric(label.last()) ||
+                    label.any { !(isAsciiAlphaNumeric(it) || it == '-') }
             }) return null
         return value
     }
+
+    private fun isAsciiAlphaNumeric(char: Char): Boolean =
+        char in 'a'..'z' || char in '0'..'9'
 }
