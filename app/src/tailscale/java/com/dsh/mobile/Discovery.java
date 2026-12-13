@@ -32,6 +32,7 @@ public final class Discovery {
                 JSONObject snapshot = new JSONObject(tunnel.call("GET", "status", null, 8000));
                 List<TailnetPeer> peers = TailnetPeerParser.INSTANCE.parseStatus(snapshot.toString());
                 for (TailnetPeer peer : peers) {
+                    if (checked >= 64) break;
                     checked++;
                     if (isDshWorkbench(peer.getEndpoint())) {
                         final String found = peer.getEndpoint();

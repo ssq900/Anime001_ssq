@@ -4,6 +4,8 @@ plugins {
 }
 
 android {
+    buildFeatures { buildConfig true }
+
     namespace 'com.dsh.mobile'
     compileSdk 34
 

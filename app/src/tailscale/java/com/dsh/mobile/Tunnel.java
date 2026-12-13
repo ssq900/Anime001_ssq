@@ -236,8 +236,7 @@ public final class Tunnel {
                 @Override public void onNotify(byte[] json) throws Exception {
                     if (json != null) {
                         String s = new String(json, StandardCharsets.UTF_8);
-                        lastNotify = s;
-                        Log.i(TAG, "notify: " + (s.length() > 160 ? s.substring(0, 160) : s));
+                        // Notification payloads may contain one-time auth URLs; never log or persist them.
                         try {
                             JSONObject n = new JSONObject(s);
                             String url = n.optString("BrowseToURL", "");

@@ -97,9 +97,11 @@ public class TailscaleVpnService extends VpnService implements libtailscale.IPNS
         String action = intent != null ? intent.getAction() : null;
         if (ACTION_STOP.equals(action)) {
             stopped = true;
-            commands.execute(() -> Tunnel.get(this).setWantRunning(false));
-            close();
-            stopSelf();
+            commands.execute(() -> {
+                Tunnel.get(this).setWantRunning(false);
+                close();
+                stopSelf(startId);
+            });
             return START_NOT_STICKY;
         }
         if (ACTION_START_FOREGROUND_ONLY.equals(action)) {
@@ -188,9 +190,11 @@ public class TailscaleVpnService extends VpnService implements libtailscale.IPNS
     @Override
     public void onRevoke() {
         stopped = true;
-        commands.execute(() -> Tunnel.get(this).setWantRunning(false));
-        close();
-        stopSelf();
+        commands.execute(() -> {
+            Tunnel.get(this).setWantRunning(false);
+            close();
+            stopSelf();
+        });
         super.onRevoke();
     }
 

@@ -23,6 +23,7 @@ class TunnelControlActivity : AppCompatActivity() {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private var polling = false
+    private var openedAuthUrl = ""
 
     private val poll = object : Runnable {
         override fun run() {
@@ -31,6 +32,11 @@ class TunnelControlActivity : AppCompatActivity() {
             val state = snapshot.optString("BackendState", "正在读取状态…")
             val self = snapshot.optJSONObject("Self")
             val login = self?.optString("UserID", "").orEmpty().let { it.isNotBlank() && it != "0" }
+            val authUrl = Tunnel.get(this@TunnelControlActivity).browseURL()
+            if (authUrl.startsWith("https://") && authUrl != openedAuthUrl) {
+                openedAuthUrl = authUrl
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(authUrl))) }
+            }
             status.text = buildString {
                 append("Tailscale：").append(if (Tunnel.get(this@TunnelControlActivity).isEngineUp()) "引擎已启动" else "引擎未启动")
                 append("\n状态：").append(state)
@@ -92,6 +98,7 @@ class TunnelControlActivity : AppCompatActivity() {
             val url = runCatching { Tunnel.get(this).startLogin() }.getOrDefault("")
             main.post {
                 if (url.startsWith("https://")) {
+                    openedAuthUrl = url
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
                         .onFailure { status.text = "无法打开登录页面：${it.message}" }
                 } else {
