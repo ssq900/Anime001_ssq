@@ -238,7 +238,6 @@ class MainActivity : AppCompatActivity() {
             styleButton(this, SURFACE, CYAN)
             setOnClickListener { runConnectionDiagnostics() }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        root.addView(browserBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(7) })
 
         webView = WebView(this).apply {
             setBackgroundColor(BG)
@@ -389,6 +388,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(webView, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
+
+        root.addView(browserBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(7) })
 
         setContentView(root)
         updateNavigationControls()
