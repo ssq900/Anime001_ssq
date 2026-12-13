@@ -1,32 +1,49 @@
 # DSH Mobile
 
-DSH Mobile 是面向 Android 的 DSH（DeepSeek Harness）移动工作台客户端。它不是动漫播放器，也不包含动漫聚合、视频播放或番剧规则功能。
+DSH Mobile 是 Android 端的 DeepSeek Harness 移动工作台客户端，不是动漫播放器。
 
-## 当前状态
+## 当前已实现
 
-当前版本提供安全的远程工作台 WebView 容器：
-- 配置并记住 DSH Web 工作台 HTTPS 地址；
-- WebView 导航限制在已配置的同源地址；
-- 禁用文件访问、内容访问和混合内容；
-- 不向远程网页注入 Android JavaScript 接口；
-- GitHub Actions 自动构建 Android Debug APK。
+- 多个 HTTPS 工作台连接配置，可快速切换与删除。
+- 连接配置使用 Android Keystore AES-256-GCM 加密后保存在本机。
+- 连接前使用 OkHttp 异步探测服务可达性，避免网络请求阻塞界面。
+- WebView 同源导航约束、禁止明文 HTTP、文件/内容 URL 访问及混合内容。
+- 禁止第三方 Cookie，TLS 证书错误直接拒绝，不提供忽略证书错误的选项。
+- 主页面网络故障按 2 / 4 / 8 / 16 / 30 秒退避重试；暂停应用时取消网络请求和重试。
+- WebView 进度与页面标题状态展示，销毁时清理 WebView 和请求。
 
-> 重要：本仓库目前没有随包提供完整 DSH Harness / Node.js 运行时，也没有实现 DSH 专用会话、工具调用、插件或审批 RPC 协议。请先部署可访问的 DSH Web 工作台，再在应用中填写 HTTPS 地址。不会再把一个返回静态测试 HTML 的 Node HTTP 服务描述为完整 DSH 引擎。
+## 重要的集成边界
+
+当前实现是安全的 HTTPS 工作台客户端外壳与连接管理层。它**尚未**集成 DSHgo 的 Tailscale libtailscale、VPN Service、MagicDNS 设备发现、PC 端插件桥接、会话/任务原生 RPC、文件断点续传或审批协议。
+
+参考项目 [DSHgo](https://github.com/just-a-FA-for-name/DSHgo) 的实际架构可知，完整的自动发现与资源代理依赖手机端隧道、PC 端配套插件以及两端一致的桥接协议。单独复制 Android UI 或猜测 API 路径并不能构成可用集成。本仓库会先保持连接管理与安全边界清晰，再逐步实现可验证的协议适配；没有后端配套时不会展示虚假的会话、任务或插件数据。
+
+## 下一阶段路线
+
+1. **隧道与发现**：评估并集成受支持的 Tailscale Android SDK / libtailscale 构建产物；实现登录、VPN 生命周期、MagicDNS peer discovery 和端点指纹探测。
+2. **工作台桥接**：确定 PC 插件接口、认证 Cookie 生命周期、SSE/WebSocket 透传与本地回环代理的兼容协议。
+3. **会话与任务**：以真实 DSH Web API/事件流为依据实现会话列表、消息流、子智能体与后台任务状态。
+4. **文件传输**：用户选择器、多文件队列、分块上传、偏移确认、断点恢复及重复提交保护。
+5. **工具审批与插件**：显示真实调用参数与权限范围，支持一次性/持久授权、拒绝和审计记录。
+6. **质量**：协议契约测试、网络切换/弱网测试、真机兼容测试、Debug/Release 双构建与签名验证。
 
 ## 构建
 
-本项目使用 Android Gradle Plugin 8.2.2、Gradle 8.2 和 JDK 17。可在 Android Studio 中打开项目，或使用 CI 工作流构建：
+项目使用 Android Gradle Plugin 8.2.2、Gradle 8.2 和 JDK 17：
 
 ```bash
 gradle assembleDebug
 ```
 
-APK 输出路径：`app/build/outputs/apk/debug/app-debug.apk`。
+APK 输出：app/build/outputs/apk/debug/app-debug.apk。
 
-## 安全边界
+最低 Android 版本：API 24。
 
-- 远程连接必须使用 HTTPS。
-- WebView 不启用 file/content URL 访问，也不允许混合内容。
-- 页面导航限制在用户配置的同源站点。
-- 当前版本不提供任意 Shell 执行能力。
-- 请勿将未经信任的 DSH 服务端暴露到公网。
+## 安全原则
+
+- 只允许 HTTPS 远程工作台地址；连接地址不允许嵌入用户名、密码、查询参数或 Token。
+- 本机连接配置通过 Android Keystore 加密。
+- 不忽略 TLS 证书错误，不允许明文混合内容。
+- WebView 不注入 Native JavaScript Bridge，不开放任意 Shell 执行。
+- 外部站点只允许用户手势触发后交由系统浏览器打开。
+- 不在客户端伪造服务端会话、任务、插件或审批状态。

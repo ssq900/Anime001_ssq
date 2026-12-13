@@ -1,8 +1,15 @@
 package com.dsh.mobile
 
+import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -10,37 +17,81 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
     private lateinit var addressInput: EditText
     private lateinit var statusText: TextView
+    private lateinit var progressBar: ProgressBar
     private lateinit var webView: WebView
+    private lateinit var endpointStore: SecureEndpointStore
 
-    private val preferences by lazy {
-        getSharedPreferences("dsh_mobile", MODE_PRIVATE)
+    private val handler = Handler(Looper.getMainLooper())
+    private val httpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
     }
+    private var probeCall: Call? = null
+    private var retryRunnable: Runnable? = null
+    private var retryAttempt = 0
+    private var activeEndpoint: String? = null
+    private var resumed = false
+    private var destroyed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        endpointStore = SecureEndpointStore(this)
+        buildInterface()
+        if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) {
+            showWelcomePage()
+        }
+    }
 
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun buildInterface() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(15, 23, 42))
+            setBackgroundColor(BG)
             setPadding(dp(16), dp(12), dp(16), dp(8))
         }
 
-        root.addView(TextView(this).apply {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
             text = "DSH Mobile"
-            textSize = 24f
+            textSize = 23f
             setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(Button(this).apply {
+            text = "连接列表"
+            setOnClickListener { showSavedEndpoints() }
         })
+        root.addView(header)
+
         root.addView(TextView(this).apply {
-            text = "连接你的 DSH Web 工作台"
-            textSize = 14f
-            setTextColor(Color.rgb(148, 163, 184))
-            setPadding(0, dp(4), 0, dp(12))
+            text = "安全远程工作台 · 多服务器连接"
+            textSize = 13f
+            setTextColor(DIM)
+            setPadding(0, dp(3), 0, dp(12))
         })
 
         addressInput = EditText(this).apply {
@@ -50,29 +101,50 @@ class MainActivity : AppCompatActivity() {
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
             textSize = 14f
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
+            setHintTextColor(DIM)
             hint = "https://your-dsh-host/"
-            setText(preferences.getString(KEY_ENDPOINT, "").orEmpty())
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(Color.rgb(30, 41, 59))
+            setBackgroundColor(SURFACE)
         }
         root.addView(addressInput)
 
-        root.addView(Button(this).apply {
-            text = "连接工作台"
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        actions.addView(Button(this).apply {
+            text = "连接"
             setOnClickListener { connectToWorkspace() }
-        })
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(4) })
+        actions.addView(Button(this).apply {
+            text = "保存"
+            setOnClickListener { saveCurrentEndpoint() }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
+        actions.addView(Button(this).apply {
+            text = "重连"
+            setOnClickListener { reconnectNow() }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
+        root.addView(actions)
 
         statusText = TextView(this).apply {
             text = "尚未连接"
             textSize = 12f
-            setTextColor(Color.rgb(148, 163, 184))
-            setPadding(0, dp(6), 0, dp(8))
+            setTextColor(DIM)
+            setPadding(0, dp(6), 0, dp(6))
         }
         root.addView(statusText)
 
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            visibility = View.GONE
+        }
+        root.addView(progressBar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(3)
+        ))
+
         webView = WebView(this).apply {
-            setBackgroundColor(Color.rgb(15, 23, 42))
+            setBackgroundColor(BG)
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -87,22 +159,52 @@ class MainActivity : AppCompatActivity() {
                 setSupportZoom(false)
                 builtInZoomControls = false
                 displayZoomControls = false
+                if (android.os.Build.VERSION.SDK_INT >= 26) safeBrowsingEnabled = true
+            }
+            android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    progressBar.progress = newProgress
+                    progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                }
+
+                override fun onReceivedTitle(view: WebView?, title: String?) {
+                    if (!title.isNullOrBlank() && title.length < 120) {
+                        statusText.text = "已加载：$title"
+                    }
+                }
             }
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
                     view: WebView,
                     request: WebResourceRequest
                 ): Boolean {
-                    val configured = parseEndpoint(preferences.getString(KEY_ENDPOINT, "").orEmpty())
+                    if (!request.isForMainFrame) return false
+                    val configured = activeEndpoint?.let(SecureEndpointStore::normalizeEndpoint)
                         ?: return true
-                    return !sameOrigin(configured, request.url)
+                    val target = request.url
+                    if (sameOrigin(Uri.parse(configured), target)) return false
+                    if (request.hasGesture() && target.scheme.equals("https", true) && !target.host.isNullOrBlank()) {
+                        return try {
+                            startActivity(Intent(Intent.ACTION_VIEW, target))
+                            true
+                        } catch (_: Exception) {
+                            true
+                        }
+                    }
+                    return true
                 }
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     statusText.text = "正在加载工作台…"
+                    progressBar.visibility = View.VISIBLE
+                    cancelScheduledRetry()
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    retryAttempt = 0
+                    progressBar.visibility = View.GONE
                     statusText.text = "工作台页面已加载"
                 }
 
@@ -112,42 +214,193 @@ class MainActivity : AppCompatActivity() {
                     error: WebResourceError?
                 ) {
                     if (request?.isForMainFrame == true) {
-                        statusText.text = "连接失败：请检查地址、网络和服务状态"
+                        statusText.text = "连接中断：正在准备恢复连接"
+                        scheduleRetry()
                     }
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: android.webkit.WebResourceResponse?
+                ) {
+                    if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 500) {
+                        statusText.text = "工作台服务异常（HTTP ${errorResponse?.statusCode}）"
+                        scheduleRetry()
+                    }
+                }
+
+                override fun onReceivedSslError(
+                    view: WebView?,
+                    handler: SslErrorHandler?,
+                    error: android.net.http.SslError?
+                ) {
+                    handler?.cancel()
+                    statusText.text = "TLS 证书验证失败，已阻止不安全连接"
                 }
             }
         }
-        root.addView(
-            webView,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-        )
+        root.addView(webView, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
 
         setContentView(root)
-        showWelcomePage()
     }
 
     private fun connectToWorkspace() {
-        val endpoint = parseEndpoint(addressInput.text.toString().trim())
+        val endpoint = SecureEndpointStore.normalizeEndpoint(addressInput.text.toString().trim())
+        if (endpoint == null) {
+            addressInput.error = "请输入有效的 HTTPS 地址，不要在地址中放置账号或 Token"
+            return
+        }
+        cancelScheduledRetry()
+        probeCall?.cancel()
+        activeEndpoint = endpoint
+        retryAttempt = 0
+        statusText.text = "正在检查远程工作台…"
+        progressBar.visibility = View.VISIBLE
+        val request = Request.Builder().url(endpoint).header("Cache-Control", "no-cache").get().build()
+        val call = httpClient.newCall(request)
+        probeCall = call
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                runOnUiThread {
+                    if (destroyed || call.isCanceled()) return@runOnUiThread
+                    progressBar.visibility = View.GONE
+                    statusText.text = "无法连接：${e.localizedMessage ?: "网络错误"}"
+                    scheduleRetry()
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.use {
+                    val code = response.code
+                    runOnUiThread {
+                        if (destroyed || call.isCanceled() || activeEndpoint != endpoint) return@runOnUiThread
+                        if (code in 200..399 || code == 401 || code == 403) {
+                            statusText.text = if (code == 401 || code == 403) {
+                                "服务可达，正在打开登录/授权页面…"
+                            } else {
+                                "服务可达，正在载入工作台…"
+                            }
+                            val profile = endpointStore.findByEndpoint(endpoint)
+                                ?: endpointStore.save(Uri.parse(endpoint).host.orEmpty(), endpoint)
+                            endpointStore.markUsed(profile.id)
+                            webView.loadUrl(endpoint)
+                        } else {
+                            progressBar.visibility = View.GONE
+                            statusText.text = "服务返回 HTTP $code，请检查地址或服务状态"
+                        }
+                    }
+                }
+            }
+        })
+    }
+
+    private fun saveCurrentEndpoint() {
+        val endpoint = SecureEndpointStore.normalizeEndpoint(addressInput.text.toString().trim())
         if (endpoint == null) {
             addressInput.error = "请输入有效的 HTTPS 工作台地址"
             return
         }
-        val normalized = endpoint.toString()
-        preferences.edit().putString(KEY_ENDPOINT, normalized).apply()
-        statusText.text = "正在连接…"
-        webView.loadUrl(normalized)
+        val nameInput = EditText(this).apply {
+            setSingleLine(true)
+            setText(Uri.parse(endpoint).host.orEmpty())
+            hint = "连接名称"
+            selectAll()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("保存工作台")
+            .setMessage("连接地址将使用 Android Keystore 加密保存在本机。")
+            .setView(nameInput)
+            .setPositiveButton("保存") { _, _ ->
+                try {
+                    endpointStore.save(nameInput.text.toString(), endpoint)
+                    Toast.makeText(this, "连接已安全保存", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "保存失败：${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showSavedEndpoints() {
+        val profiles = try {
+            endpointStore.list()
+        } catch (e: Exception) {
+            Toast.makeText(this, "连接数据无法解密：请检查设备安全存储状态", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (profiles.isEmpty()) {
+            Toast.makeText(this, "还没有保存的工作台地址", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = profiles.map { "${it.name}\n${it.endpoint}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("已保存的工作台")
+            .setItems(labels) { _, which ->
+                addressInput.setText(profiles[which].endpoint)
+                connectToWorkspace()
+            }
+            .setNeutralButton("删除连接") { _, _ -> showDeleteEndpoints(profiles) }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun showDeleteEndpoints(profiles: List<WorkspaceProfile>) {
+        AlertDialog.Builder(this)
+            .setTitle("选择要删除的连接")
+            .setItems(profiles.map { "${it.name} · ${it.endpoint}" }.toTypedArray()) { _, which ->
+                val profile = profiles[which]
+                AlertDialog.Builder(this)
+                    .setMessage("删除“${profile.name}”？不会影响远程服务器。")
+                    .setPositiveButton("删除") { _, _ ->
+                        endpointStore.delete(profile.id)
+                        Toast.makeText(this, "已删除连接", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun reconnectNow() {
+        val endpoint = activeEndpoint ?: addressInput.text.toString()
+        if (SecureEndpointStore.normalizeEndpoint(endpoint) == null) {
+            connectToWorkspace()
+            return
+        }
+        cancelScheduledRetry()
+        retryAttempt = 0
+        probeCall?.cancel()
+        webView.stopLoading()
+        connectToWorkspace()
+    }
+
+    private fun scheduleRetry() {
+        if (!resumed || destroyed || activeEndpoint == null || retryAttempt >= RETRY_DELAYS.size) return
+        cancelScheduledRetry()
+        val delay = RETRY_DELAYS[retryAttempt++]
+        statusText.text = "网络暂时不可用，${delay / 1000} 秒后自动重连…"
+        val retry = Runnable {
+            if (resumed && !destroyed && activeEndpoint != null) {
+                addressInput.setText(activeEndpoint)
+                connectToWorkspace()
+            }
+        }
+        retryRunnable = retry
+        handler.postDelayed(retry, delay)
+    }
+
+    private fun cancelScheduledRetry() {
+        retryRunnable?.let(handler::removeCallbacks)
+        retryRunnable = null
     }
 
     private fun showWelcomePage() {
-        val saved = preferences.getString(KEY_ENDPOINT, "").orEmpty()
-        if (saved.isNotBlank()) {
-            addressInput.setText(saved)
-            statusText.text = "已保存工作台地址，点击“连接工作台”继续"
-        }
+        statusText.text = "尚未连接 · 支持保存多个 HTTPS 工作台"
         webView.loadDataWithBaseURL(
             "https://dsh-mobile.invalid/",
             """
@@ -155,27 +408,14 @@ class MainActivity : AppCompatActivity() {
             <meta name="viewport" content="width=device-width,initial-scale=1">
             <body style="margin:0;background:#0f172a;color:#e2e8f0;font:16px system-ui;padding:28px">
             <h2>欢迎使用 DSH Mobile</h2>
-            <p>在上方填写已部署的 DSH Web 工作台 HTTPS 地址，然后点击“连接工作台”。</p>
-            <p style="color:#94a3b8">为保护连接安全，当前版本不允许明文 HTTP 地址。</p>
+            <p>添加一个 HTTPS 工作台地址即可开始。你可以保存多个服务器连接，并在连接列表中快速切换。</p>
+            <p style="color:#94a3b8">连接信息使用 Android Keystore 加密保存。远程服务必须支持 HTTPS。</p>
             </body></html>
             """.trimIndent(),
             "text/html",
             "UTF-8",
             null
         )
-    }
-
-    private fun parseEndpoint(raw: String): Uri? {
-        if (raw.isBlank()) return null
-        return try {
-            val uri = Uri.parse(raw)
-            if (!uri.scheme.equals("https", true)) return null
-            if (uri.host.isNullOrBlank() || uri.userInfo != null) return null
-            if (uri.port !in -1..65535 || uri.port == 0) return null
-            uri
-        } catch (_: Exception) {
-            null
-        }
     }
 
     private fun sameOrigin(first: Uri, second: Uri): Boolean {
@@ -188,9 +428,33 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        if (::webView.isInitialized) webView.onResume()
+    }
+
+    override fun onPause() {
+        resumed = false
+        cancelScheduledRetry()
+        probeCall?.cancel()
+        if (::webView.isInitialized) webView.onPause()
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        if (::webView.isInitialized) webView.saveState(outState)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onDestroy() {
+        destroyed = true
+        cancelScheduledRetry()
+        probeCall?.cancel()
+        handler.removeCallbacksAndMessages(null)
         if (::webView.isInitialized) {
             webView.stopLoading()
+            webView.loadUrl("about:blank")
             (webView.parent as? android.view.ViewGroup)?.removeView(webView)
             webView.destroy()
         }
@@ -198,6 +462,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val KEY_ENDPOINT = "workspace_endpoint"
+        private const val BG = 0xFF0F172A.toInt()
+        private const val SURFACE = 0xFF1E293B.toInt()
+        private const val DIM = 0xFF94A3B8.toInt()
+        private val RETRY_DELAYS = longArrayOf(2_000, 4_000, 8_000, 16_000, 30_000)
     }
 }
