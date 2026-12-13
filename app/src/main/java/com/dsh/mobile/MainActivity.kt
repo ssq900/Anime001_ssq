@@ -120,7 +120,8 @@ class MainActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         if (BuildConfig.FLAVOR == "tailscale") {
             header.addView(Button(this).apply {
-                text = "隧道"
+                text = "◉ 隧道"
+                styleButton(this, SURFACE_ALT, CYAN)
                 setOnClickListener {
                     runCatching {
                         startActivity(Intent().setClassName(packageName, "com.dsh.mobile.TunnelControlActivity"))
@@ -129,7 +130,8 @@ class MainActivity : AppCompatActivity() {
             })
         }
         header.addView(Button(this).apply {
-            text = "连接列表"
+            text = "工作台 ▾"
+            styleButton(this, SURFACE_ALT, TEXT)
             setOnClickListener { showSavedEndpoints() }
         })
         root.addView(header)
@@ -141,6 +143,30 @@ class MainActivity : AppCompatActivity() {
             setTextColor(DIM)
             setPadding(dp(2), dp(7), 0, dp(13))
         })
+
+        val connectionCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = roundedBackground(SURFACE, 17f, CARD_STROKE)
+        }
+        val connectionHeading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        connectionHeading.addView(TextView(this).apply {
+            text = "连接到工作台"
+            textSize = 15f
+            setTextColor(TEXT)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        connectionHeading.addView(TextView(this).apply {
+            text = "● HTTPS 加密"
+            textSize = 10f
+            setTextColor(CYAN)
+            background = roundedBackground(0x2238D9F5, 18f)
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+        })
+        connectionCard.addView(connectionHeading)
 
         addressInput = EditText(this).apply {
             setSingleLine(true)
@@ -154,7 +180,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = roundedBackground(INPUT_BG, 12f, CARD_STROKE)
         }
-        root.addView(addressInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+        connectionCard.addView(addressInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(11) })
 
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -176,7 +202,8 @@ class MainActivity : AppCompatActivity() {
             styleButton(this, SURFACE_ALT, TEXT)
             setOnClickListener { reconnectNow() }
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
-        root.addView(actions)
+        connectionCard.addView(actions)
+        root.addView(connectionCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         statusText = TextView(this).apply {
             text = "●  尚未连接 · 输入 HTTPS 地址开始"
