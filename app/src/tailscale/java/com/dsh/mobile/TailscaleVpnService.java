@@ -48,8 +48,17 @@ public class TailscaleVpnService extends VpnService implements libtailscale.IPNS
             caps!=null&&caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED),dns);
         if((change&(NetworkChangePolicy.INITIAL|NetworkChangePolicy.PATH))!=0)
             setUnderlyingNetworks(preferred==null?null:new android.net.Network[]{preferred});
-        if((change&(NetworkChangePolicy.INITIAL|NetworkChangePolicy.PATH|NetworkChangePolicy.DNS))!=0)
-            libtailscale.Libtailscale.onDNSConfigChanged(lp==null?"":lp.getInterfaceName());
+        if((change&(NetworkChangePolicy.INITIAL|NetworkChangePolicy.PATH|NetworkChangePolicy.DNS))!=0) {
+            String ifname = lp == null ? "" : lp.getInterfaceName();
+            String dnsConfig = new SecureStore(this).getPlatformDNSConfig();
+            // Current gomobile API from the pinned upstream revision.
+            libtailscale.Libtailscale.onAndroidNetworkChanged(
+                ifname,
+                preferred == null ? 0L : preferred.getNetworkHandle(),
+                "",
+                dnsConfig
+            );
+        }
         if(change!=0)Diagnostics.event(this,15,change,0);
     }
 

@@ -164,7 +164,6 @@ public final class SecureStore implements libtailscale.AppContext {
         return sb.toString();
     }
 
-    @Override
     public String getPlatformDNSConfig() {
         try {
             ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
