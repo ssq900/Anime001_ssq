@@ -95,7 +95,7 @@ class MainActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(BG)
-            setPadding(dp(16), dp(12), dp(16), dp(8))
+            setPadding(dp(18), dp(14), dp(18), dp(8))
         }
 
         val header = LinearLayout(this).apply {
@@ -103,9 +103,17 @@ class MainActivity : AppCompatActivity() {
             gravity = android.view.Gravity.CENTER_VERTICAL
         }
         header.addView(TextView(this).apply {
-            text = "DSH Mobile"
-            textSize = 23f
+            text = "›_"
+            textSize = 21f
+            gravity = android.view.Gravity.CENTER
             setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(ACCENT, PURPLE)).apply { cornerRadius = dp(14).toFloat() }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(10) })
+        header.addView(TextView(this).apply {
+            text = "DSH Mobile"
+            textSize = 22f
+            setTextColor(TEXT)
             setTypeface(null, android.graphics.Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         if (BuildConfig.FLAVOR == "tailscale") {
@@ -125,10 +133,11 @@ class MainActivity : AppCompatActivity() {
         root.addView(header)
 
         root.addView(TextView(this).apply {
-            text = "安全远程工作台 · 多服务器连接"
-            textSize = 13f
+            text = "REMOTE WORKSPACE  ·  把开发环境装进口袋"
+            textSize = 10f
+            letterSpacing = 0.08f
             setTextColor(DIM)
-            setPadding(0, dp(3), 0, dp(12))
+            setPadding(dp(2), dp(7), 0, dp(13))
         })
 
         addressInput = EditText(this).apply {
@@ -141,35 +150,40 @@ class MainActivity : AppCompatActivity() {
             setHintTextColor(DIM)
             hint = "https://your-dsh-host/"
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(SURFACE)
+            background = roundedBackground(INPUT_BG, 12f, CARD_STROKE)
         }
-        root.addView(addressInput)
+        root.addView(addressInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
 
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(5))
         }
         actions.addView(Button(this).apply {
-            text = "连接"
+            text = "连接工作台  →"
+            styleButton(this, ACCENT, Color.WHITE)
             setOnClickListener { connectToWorkspace() }
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(4) })
         actions.addView(Button(this).apply {
-            text = "保存"
+            text = "＋ 保存"
+            styleButton(this, SURFACE_ALT, TEXT)
             setOnClickListener { saveCurrentEndpoint() }
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
         actions.addView(Button(this).apply {
-            text = "重连"
+            text = "↻ 重连"
+            styleButton(this, SURFACE_ALT, TEXT)
             setOnClickListener { reconnectNow() }
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
         root.addView(actions)
 
         statusText = TextView(this).apply {
-            text = "尚未连接"
-            textSize = 12f
+            text = "●  尚未连接 · 输入 HTTPS 地址开始"
+            textSize = 11f
             setTextColor(DIM)
-            setPadding(0, dp(6), 0, dp(6))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBackground(STATUS_BG, 12f)
         }
-        root.addView(statusText)
+        root.addView(statusText, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(9); bottomMargin = dp(5) })
 
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -183,40 +197,46 @@ class MainActivity : AppCompatActivity() {
         val browserBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(0, dp(4), 0, dp(4))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = roundedBackground(SURFACE, 14f, CARD_STROKE)
         }
         backButton = Button(this).apply {
-            text = "‹"
+            text = "‹\n返回"
+            textSize = 11f
             contentDescription = "后退"
-            isAllCaps = false
+            styleButton(this, SURFACE, TEXT)
             isEnabled = false
             setOnClickListener { if (::webView.isInitialized && webView.canGoBack()) webView.goBack() }
         }
         forwardButton = Button(this).apply {
-            text = "›"
+            text = "›\n前进"
+            textSize = 11f
             contentDescription = "前进"
-            isAllCaps = false
+            styleButton(this, SURFACE, TEXT)
             isEnabled = false
             setOnClickListener { if (::webView.isInitialized && webView.canGoForward()) webView.goForward() }
         }
         browserBar.addView(backButton, LinearLayout.LayoutParams(0, dp(44), 1f))
         browserBar.addView(forwardButton, LinearLayout.LayoutParams(0, dp(44), 1f))
         browserBar.addView(Button(this).apply {
-            text = "刷新"
-            isAllCaps = false
+            text = "↻\n刷新"
+            textSize = 11f
+            styleButton(this, SURFACE, TEXT)
             setOnClickListener { reconnectNow() }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
         browserBar.addView(Button(this).apply {
-            text = "首页"
-            isAllCaps = false
+            text = "⌂\n首页"
+            textSize = 11f
+            styleButton(this, SURFACE, TEXT)
             setOnClickListener { activeEndpoint?.let(webView::loadUrl) ?: showWelcomePage() }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
         browserBar.addView(Button(this).apply {
-            text = "诊断"
-            isAllCaps = false
+            text = "⌁\n诊断"
+            textSize = 11f
+            styleButton(this, SURFACE, CYAN)
             setOnClickListener { runConnectionDiagnostics() }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        root.addView(browserBar)
+        root.addView(browserBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(7) })
 
         webView = WebView(this).apply {
             setBackgroundColor(BG)
@@ -370,6 +390,24 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(root)
         updateNavigationControls()
+    }
+
+
+    private fun styleButton(button: Button, backgroundColor: Int, textColor: Int) {
+        button.isAllCaps = false
+        button.textSize = 12f
+        button.setTextColor(textColor)
+        button.setTypeface(null, android.graphics.Typeface.BOLD)
+        button.background = roundedBackground(backgroundColor, 11f)
+        button.elevation = 0f
+    }
+
+    private fun roundedBackground(color: Int, radiusDp: Float, strokeColor: Int? = null): android.graphics.drawable.GradientDrawable {
+        return android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radiusDp.toInt()).toFloat()
+            if (strokeColor != null) setStroke(dp(1), strokeColor)
+        }
     }
 
     private fun updateNavigationControls() {
@@ -581,24 +619,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showWelcomePage() {
-        statusText.text = "尚未连接 · 支持保存多个 HTTPS 工作台"
+        statusText.text = "●  尚未连接 · 添加 HTTPS 地址即可开始"
         webView.loadDataWithBaseURL(
             "https://dsh-mobile.invalid/",
             """
             <!doctype html><html lang="zh-CN"><meta charset="utf-8">
             <meta name="viewport" content="width=device-width,initial-scale=1">
-            <body style="margin:0;background:#0f172a;color:#e2e8f0;font:16px system-ui;padding:28px">
-            <h2>欢迎使用 DSH Mobile</h2>
-            <p>添加一个 HTTPS 工作台地址即可开始。你可以保存多个服务器连接，并在连接列表中快速切换。</p>
-            <p style="color:#94a3b8">连接信息使用 Android Keystore 加密保存。远程服务必须支持 HTTPS。</p>
-            </body></html>
+            <style>
+            *{box-sizing:border-box}body{margin:0;background:#080d1b;color:#e8f1ff;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:24px 18px 30px}
+            .eyebrow{color:#4bdcf2;font-size:10px;letter-spacing:2px;font-weight:700}h2{font-size:23px;line-height:1.25;margin:10px 0 8px}.lead{color:#91a3bd;line-height:1.7;margin:0 0 22px}
+            .step{display:flex;gap:13px;padding:14px 0;border-top:1px solid #26364f}.num{width:27px;height:27px;border-radius:9px;background:#15344b;color:#51dff5;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0}
+            .step b{display:block;font-size:13px;margin-bottom:5px}.step span{color:#91a3bd;line-height:1.6}.tip{margin-top:17px;padding:13px;border:1px solid #24425a;border-radius:13px;background:#101d30;color:#a9bfd4;line-height:1.7;font-size:12px}.tip b{color:#55d9ef}
+            </style>
+            <div class="eyebrow">YOUR WORKSPACE, ANYWHERE</div><h2>欢迎来到 DSH Mobile</h2>
+            <p class="lead">安全连接你的远程开发工作台，在手机上继续查看会话、任务与工作进度。</p>
+            <div class="step"><div class="num">1</div><div><b>填写工作台地址</b><span>输入电脑端 DSH 工作台提供的 HTTPS 地址。不要把密码或访问 Token 写进 URL。</span></div></div>
+            <div class="step"><div class="num">2</div><div><b>连接并完成登录</b><span>点击“连接工作台”。如果服务要求身份验证，会在工作台页面中继续完成。</span></div></div>
+            <div class="step"><div class="num">3</div><div><b>保存常用工作台</b><span>使用“保存”记录常用服务器；之后可从“连接列表”快速切换。</span></div></div>
+            <div class="tip"><b>连接不上？</b><br>确认电脑端服务正在运行、手机与服务器网络可达、HTTPS 证书有效。若使用 Tailscale，请先连接隧道，再点击“诊断”检查网络与 TLS 状态。</div>
             """.trimIndent(),
             "text/html",
             "UTF-8",
             null
         )
     }
-
     private fun sameOrigin(first: Uri, second: Uri): Boolean {
         val firstPort = if (first.port == -1) 443 else first.port
         val secondPort = if (second.port == -1) 443 else second.port
@@ -825,9 +869,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val BG = 0xFF0F172A.toInt()
-        private const val SURFACE = 0xFF1E293B.toInt()
-        private const val DIM = 0xFF94A3B8.toInt()
+        private const val BG = 0xFF080D1B.toInt()
+        private const val SURFACE = 0xFF111B2E.toInt()
+        private const val SURFACE_ALT = 0xFF1A2940.toInt()
+        private const val INPUT_BG = 0xFF0B1425.toInt()
+        private const val STATUS_BG = 0xFF0E1A2B.toInt()
+        private const val CARD_STROKE = 0xFF26364F.toInt()
+        private const val TEXT = 0xFFE8F1FF.toInt()
+        private const val DIM = 0xFF91A3BD.toInt()
+        private const val ACCENT = 0xFF1678E8.toInt()
+        private const val CYAN = 0xFF4BDCF2.toInt()
+        private const val PURPLE = 0xFF7658F5.toInt()
         private const val REQUEST_FILE_CHOOSER = 2001
         private const val REQUEST_MIC_PERMISSION = 2002
         private const val REQUEST_SAVE_DOWNLOAD = 2003
