@@ -37,6 +37,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var webView: WebView
     private lateinit var endpointStore: SecureEndpointStore
+    private lateinit var backButton: Button
+    private lateinit var forwardButton: Button
 
     private val handler = Handler(Looper.getMainLooper())
     private val httpClient by lazy {
@@ -178,6 +180,44 @@ class MainActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(3)
         ))
 
+        val browserBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        backButton = Button(this).apply {
+            text = "‹"
+            contentDescription = "后退"
+            isAllCaps = false
+            isEnabled = false
+            setOnClickListener { if (::webView.isInitialized && webView.canGoBack()) webView.goBack() }
+        }
+        forwardButton = Button(this).apply {
+            text = "›"
+            contentDescription = "前进"
+            isAllCaps = false
+            isEnabled = false
+            setOnClickListener { if (::webView.isInitialized && webView.canGoForward()) webView.goForward() }
+        }
+        browserBar.addView(backButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        browserBar.addView(forwardButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        browserBar.addView(Button(this).apply {
+            text = "刷新"
+            isAllCaps = false
+            setOnClickListener { reconnectNow() }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        browserBar.addView(Button(this).apply {
+            text = "首页"
+            isAllCaps = false
+            setOnClickListener { activeEndpoint?.let(webView::loadUrl) ?: showWelcomePage() }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        browserBar.addView(Button(this).apply {
+            text = "诊断"
+            isAllCaps = false
+            setOnClickListener { runConnectionDiagnostics() }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        root.addView(browserBar)
+
         webView = WebView(this).apply {
             setBackgroundColor(BG)
             settings.apply {
@@ -278,6 +318,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     statusText.text = "正在加载工作台…"
                     progressBar.visibility = View.VISIBLE
+                    updateNavigationControls()
                     cancelScheduledRetry()
                 }
 
@@ -285,6 +326,7 @@ class MainActivity : AppCompatActivity() {
                     retryAttempt = 0
                     progressBar.visibility = View.GONE
                     statusText.text = "工作台页面已加载"
+                    updateNavigationControls()
                 }
 
                 override fun onReceivedError(
@@ -327,6 +369,60 @@ class MainActivity : AppCompatActivity() {
         ))
 
         setContentView(root)
+        updateNavigationControls()
+    }
+
+    private fun updateNavigationControls() {
+        if (!::webView.isInitialized || !::backButton.isInitialized || !::forwardButton.isInitialized) return
+        backButton.isEnabled = webView.canGoBack()
+        forwardButton.isEnabled = webView.canGoForward()
+    }
+
+    private fun runConnectionDiagnostics() {
+        val endpoint = activeEndpoint ?: SecureEndpointStore.normalizeEndpoint(addressInput.text.toString())
+        if (endpoint == null) {
+            AlertDialog.Builder(this).setTitle("连接诊断")
+                .setMessage("请先配置并连接一个 HTTPS 工作台。")
+                .setPositiveButton("知道了", null).show()
+            return
+        }
+        statusText.text = "正在执行连接诊断…"
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        val call = httpClient.newCall(Request.Builder().url(endpoint)
+            .header("Cache-Control", "no-cache").get().build())
+        probeCall?.cancel()
+        probeCall = call
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, error: IOException) {
+                runOnUiThread {
+                    if (destroyed || call.isCanceled()) return@runOnUiThread
+                    statusText.text = "连接诊断失败"
+                    AlertDialog.Builder(this@MainActivity).setTitle("连接诊断")
+                        .setMessage("目标：${Uri.parse(endpoint).host}\n结果：连接失败\n原因：${error.localizedMessage ?: "网络错误"}\n\n请检查 VPN 状态、网络连接、MagicDNS 和服务器状态。")
+                        .setPositiveButton("确定", null).show()
+                }
+            }
+            override fun onResponse(call: Call, response: Response) {
+                response.use {
+                    val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
+                    val tls = response.handshake?.tlsVersion?.javaName ?: "TLS 信息不可用"
+                    val cipher = response.handshake?.cipherSuite?.javaName ?: "—"
+                    val code = response.code
+                    runOnUiThread {
+                        if (destroyed || call.isCanceled()) return@runOnUiThread
+                        statusText.text = "诊断完成 · HTTP $code · ${elapsed}ms"
+                        val conclusion = if (code in 200..399 || code == 401 || code == 403) {
+                            "网络和 TLS 握手正常；401/403 表示服务可达但可能需要登录或授权。"
+                        } else {
+                            "服务已响应，但状态码异常，请检查远程工作台。"
+                        }
+                        AlertDialog.Builder(this@MainActivity).setTitle("连接诊断")
+                            .setMessage("目标：${Uri.parse(endpoint).host}\nHTTP：$code\n往返耗时：${elapsed} ms\n加密协议：$tls\n密码套件：$cipher\n\n$conclusion")
+                            .setPositiveButton("确定", null).show()
+                    }
+                }
+            }
+        })
     }
 
     private fun connectToWorkspace() {
