@@ -7,7 +7,7 @@ enum class AgentTaskStatus { DRAFT, PLANNED, RUNNING, WAITING_APPROVAL, SUCCEEDE
 enum class AgentStepStatus { PENDING, RUNNING, WAITING_APPROVAL, SUCCEEDED, FAILED, SKIPPED }
 enum class ToolRisk { READ_ONLY, WORKSPACE_WRITE, EXECUTION, NETWORK, PUBLISH }
 
-data class AgentStep(val id: String = UUID.randomUUID().toString(), val role: AgentRole, val title: String, val instruction: String, val dependencies: List<String> = emptyList(), val status: AgentStepStatus = AgentStepStatus.PENDING, val attempts: Int = 0, val output: String? = null, val error: String? = null) {
+data class AgentStep(val id: String = UUID.randomUUID().toString(), val role: AgentRole, val title: String, val instruction: String, val dependencies: List<String> = emptyList(), val status: AgentStepStatus = AgentStepStatus.PENDING, val attempts: Int = 0, val output: String? = null, val error: String? = null, val acpSessionId: String? = null) {
     init { require(title.isNotBlank() && instruction.isNotBlank()); require(attempts >= 0) }
 }
 
