@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -17,7 +16,7 @@ class SecureZipExtractorTest {
             val destination = File(temp, "staging")
             val result = SecureZipExtractor().extract(archive, destination)
             assertEquals(2, result.entries)
-            assertEquals(12L, result.expandedBytes)
+            assertEquals(11L, result.expandedBytes)
             assertEquals("binary", File(destination, "rootfs/bin/node").readText())
             assertEquals("linux", File(destination, "etc/os-release").readText())
         } finally {
