@@ -7,6 +7,7 @@ import java.io.ByteArrayInputStream
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -44,6 +45,7 @@ class AcpAgentSchedulerConcurrencyTest {
         private val serverToApp = PipedOutputStream()
         private val appInput = PipedInputStream(serverToApp, 64 * 1024)
         private val alive = AtomicBoolean(true)
+        private val terminated = CountDownLatch(1)
         private val sessionCounter = AtomicInteger()
         private val activePrompts = AtomicInteger()
         val maxConcurrentPrompts = AtomicInteger()
@@ -130,9 +132,7 @@ class AcpAgentSchedulerConcurrencyTest {
         }
 
         override fun waitFor(): Int {
-            synchronized(alive) {
-                while (alive.get()) alive.wait()
-            }
+            terminated.await()
             return 0
         }
 
@@ -143,7 +143,7 @@ class AcpAgentSchedulerConcurrencyTest {
 
         override fun destroy() {
             if (alive.compareAndSet(true, false)) {
-                synchronized(alive) { alive.notifyAll() }
+                terminated.countDown()
                 runCatching { appToServer.close() }
                 runCatching { serverInput.close() }
                 runCatching { serverToApp.close() }

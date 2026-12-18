@@ -15,6 +15,12 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
     DATABASE_VERSION
 ) {
     private val payloadCipher = TaskPayloadCipher(AndroidKeystoreTaskKeyProvider())
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.execSQL("PRAGMA secure_delete=ON")
+    }
+
     @Synchronized
     fun save(task: AgentTask) {
         require(task.id.isNotBlank()) { "Task ID must not be blank" }

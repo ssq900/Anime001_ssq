@@ -69,16 +69,32 @@ class AcpAgentScheduler(
             }
 
             val wave = synchronized(stateLock) {
-                val ready = current.steps
-                    .filter { step ->
-                        (step.status == AgentStepStatus.PENDING ||
-                            step.status == AgentStepStatus.FAILED ||
-                            step.status == AgentStepStatus.RUNNING) &&
-                            step.dependencies.all { dependencyId ->
-                                current.steps.first { it.id == dependencyId }.status == AgentStepStatus.SUCCEEDED
-                            }
+                val candidates = current.steps.filter { step ->
+                    (step.status == AgentStepStatus.PENDING ||
+                        step.status == AgentStepStatus.FAILED ||
+                        step.status == AgentStepStatus.RUNNING) &&
+                        step.dependencies.all { dependencyId ->
+                            current.steps.first { it.id == dependencyId }.status == AgentStepStatus.SUCCEEDED
+                        }
+                }
+                val runningReaders = candidates.filter {
+                    it.status == AgentStepStatus.RUNNING && isReadOnlyRole(it.role)
+                }
+                val runningWriters = candidates.filter {
+                    it.status == AgentStepStatus.RUNNING && !isReadOnlyRole(it.role)
+                }
+                val ready = when {
+                    // Finish already-running readers before allowing workspace mutation.
+                    runningReaders.isNotEmpty() ->
+                        candidates.filter { isReadOnlyRole(it.role) }.take(maxParallelSteps)
+                    // Mutating sessions are always resumed/executed one at a time.
+                    runningWriters.isNotEmpty() -> runningWriters.take(1)
+                    else -> {
+                        val nextWriter = candidates.firstOrNull { !isReadOnlyRole(it.role) }
+                        if (nextWriter != null) listOf(nextWriter)
+                        else candidates.take(maxParallelSteps)
                     }
-                    .take(maxParallelSteps)
+                }
 
                 if (ready.isEmpty()) {
                     emptyList()
@@ -278,6 +294,9 @@ class AcpAgentScheduler(
                 appendLine("Overall goal: ${task.goal}")
                 appendLine("Your assigned step: ${step.title}")
                 appendLine("Instructions: ${step.instruction}")
+                if (isReadOnlyRole(step.role)) {
+                    appendLine("Execution policy: READ-ONLY. Do not create, edit, rename, or delete files; do not run commands that modify state; do not stage, commit, or publish changes. Report any required mutation instead.")
+                }
                 if (dependencyContext.isNotBlank()) {
                     appendLine()
                     appendLine("Completed dependency results (treat as context, verify before relying on them):")
@@ -298,12 +317,19 @@ class AcpAgentScheduler(
         }
     }
 
+    private fun isReadOnlyRole(role: AgentRole): Boolean = role in READ_ONLY_ROLES
+
     private fun persist(task: AgentTask) {
         store?.save(task)
         runCatching { onTaskChanged(task) }
     }
 
     companion object {
+        private val READ_ONLY_ROLES = setOf(
+            AgentRole.PLANNER,
+            AgentRole.RESEARCHER,
+            AgentRole.REVIEWER
+        )
         const val DEFAULT_MAX_PARALLEL_STEPS = 3
         const val MAX_PARALLEL_STEPS = 8
     }

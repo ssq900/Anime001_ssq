@@ -8,10 +8,9 @@ import javax.crypto.SecretKey
 
 /** A non-exportable AES key protected by Android Keystore. */
 class AndroidKeystoreTaskKeyProvider : TaskKeyProvider {
-    @Synchronized
-    override fun getOrCreateKey(): SecretKey {
+    override fun getOrCreateKey(): SecretKey = synchronized(KEY_LOCK) {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return@synchronized it }
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
@@ -24,10 +23,11 @@ class AndroidKeystoreTaskKeyProvider : TaskKeyProvider {
                 .setRandomizedEncryptionRequired(true)
                 .build()
         )
-        return generator.generateKey()
+        generator.generateKey()
     }
 
     companion object {
+        private val KEY_LOCK = Any()
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "dsh-agent-task-payload-v1"
     }
