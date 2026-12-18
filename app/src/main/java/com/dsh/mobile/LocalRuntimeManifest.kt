@@ -72,7 +72,7 @@ data class LocalRuntimeManifest(
             }
             require(ASSET_NAME.matches(archiveName)) { "Invalid runtime archive name" }
             require(archiveSize in 1..MAX_ARCHIVE_BYTES) { "Runtime archive size is invalid" }
-            require(expandedSize in archiveSize..MAX_EXPANDED_BYTES) {
+            require(expandedSize in 1..MAX_EXPANDED_BYTES) {
                 "Runtime expanded size is invalid"
             }
             require(SHA256.matches(digest)) { "Runtime archive SHA-256 is invalid" }
