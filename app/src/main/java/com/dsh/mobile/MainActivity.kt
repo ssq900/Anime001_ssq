@@ -134,6 +134,13 @@ class MainActivity : AppCompatActivity() {
             styleButton(this, SURFACE_ALT, TEXT)
             setOnClickListener { showSavedEndpoints() }
         })
+        header.addView(Button(this).apply {
+            text = "原生工作台"
+            styleButton(this, ACCENT, Color.WHITE)
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, NativeWorkbenchActivity::class.java))
+            }
+        })
         root.addView(header)
 
         root.addView(TextView(this).apply {
