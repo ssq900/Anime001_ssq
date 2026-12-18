@@ -174,6 +174,16 @@ class LocalRuntimeProcessHost(
             }
             require(arguments.none { it.contains('\u0000') }) { "Runtime argument contains a NUL byte" }
             require(port in 1024..65535) { "Runtime port must be an unprivileged TCP port" }
+            return validateExecutable(runtimeRoot, manifest, executableRelativePath, arguments)
+        }
+
+        @JvmStatic
+        fun validateExecutable(
+            runtimeRoot: File,
+            manifest: LocalRuntimeManifest,
+            executableRelativePath: String,
+            arguments: List<String>
+        ): File {
             val root = runtimeRoot.canonicalFile
             require(root.isDirectory) { "Runtime root is unavailable" }
             val executable = File(root, executableRelativePath)
