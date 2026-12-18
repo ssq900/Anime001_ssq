@@ -260,7 +260,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 val result = client.prompt(current.id, text)
                 main.post {
                     status.text = "本机 Agent · ${result.optString("stopReason", "已完成")}"
-                    if (assistantMessage?.text?.toString() == "DSH\\n正在思考…") assistantMessage?.text = "DSH\\n（Agent 未返回文本消息）"
+                    if (assistantMessage?.text?.toString() == "DSH\n正在思考…") assistantMessage?.text = "DSH\n（Agent 未返回文本消息）"
                 }
             } catch (failure: Exception) {
                 main.post {
@@ -280,7 +280,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 val text = block.optString("text")
                 main.post {
                     if (assistantMessage == null) assistantMessage = addMessage("DSH", "", false)
-                    if (assistantMessage?.text?.toString() == "DSH\\n正在思考…") assistantMessage?.text = "DSH\\n"
+                    if (assistantMessage?.text?.toString() == "DSH\\n正在思考…") assistantMessage?.text = "DSH\n"
                     assistantMessage?.append(text)
                     scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
                 }
