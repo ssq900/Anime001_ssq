@@ -108,8 +108,12 @@ class AcpAgentScheduler(
                                 }
                             }
                             StepResult(step.id, output = output)
-                        } catch (failure: Exception) {
-                            StepResult(step.id, failure = failure)
+                        } catch (failure: Throwable) {
+                            StepResult(
+                                step.id,
+                                failure = failure as? Exception
+                                    ?: IllegalStateException("Agent worker failed", failure)
+                            )
                         }
                     })
                 }
@@ -210,7 +214,12 @@ class AcpAgentScheduler(
         activeSessionIds.toList().forEach { sessionId ->
             runCatching { client.cancel(sessionId) }
         }
-        val cancelled = if (task.status == AgentTaskStatus.CANCELLED) task else AgentTaskReducer.cancel(task)
+        val cancelled = synchronized(stateLock) {
+            when (task.status) {
+                AgentTaskStatus.CANCELLED, AgentTaskStatus.SUCCEEDED, AgentTaskStatus.FAILED -> task
+                else -> AgentTaskReducer.cancel(task)
+            }
+        }
         persist(cancelled)
         return cancelled
     }
@@ -241,6 +250,10 @@ class AcpAgentScheduler(
         }
 
         try {
+            if (cancellationRequested || Thread.currentThread().isInterrupted) {
+                runCatching { client.cancel(session.id) }
+                throw InterruptedException("Agent task was cancelled")
+            }
             val dependencyContext = step.dependencies.joinToString("\n\n") { dependencyId ->
                 val dependency = task.steps.first { it.id == dependencyId }
                 "## ${dependency.role} / ${dependency.title}\n${dependency.output.orEmpty()}"
