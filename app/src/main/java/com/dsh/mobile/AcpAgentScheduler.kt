@@ -97,8 +97,8 @@ class AcpAgentScheduler(
         workspace: File,
         onSessionCreated: (String) -> Unit
     ): String {
-        val session = step.acpSessionId?.let { client.resumeSession(it, workspace.absolutePath) }
-            ?: client.createSession(workspace.absolutePath).also { onSessionCreated(it.id) }
+        val resumed = step.acpSessionId?.let { runCatching { client.resumeSession(it, workspace.absolutePath) }.getOrNull() }
+        val session = resumed ?: client.createSession(workspace.absolutePath).also { onSessionCreated(it.id) }
         activeSessionId = session.id
         val output = StringBuilder()
         val listener = client.addSessionUpdateListener { params ->
