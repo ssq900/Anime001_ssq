@@ -256,19 +256,29 @@ class AcpStdioClient(
         pending.values.forEach { it.completeExceptionally(failure) }
         pending.clear()
         runCatching { output.close() }
+        if (process.isAlive) {
+            process.destroy()
+            Thread({
+                runCatching {
+                    if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
+                }
+            }, "dsh-acp-reaper").apply { isDaemon = true; start() }
+        }
     }
 
     override fun close() {
-        if (closed) return
+        val wasClosed = closed
         closed = true
         runCatching { output.close() }
         if (process.isAlive) {
             process.destroy()
             if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
         }
-        val failure = terminalFailure ?: IllegalStateException("ACP transport closed")
-        pending.values.forEach { it.completeExceptionally(failure) }
-        pending.clear()
+        if (!wasClosed) {
+            val failure = terminalFailure ?: IllegalStateException("ACP transport closed")
+            pending.values.forEach { it.completeExceptionally(failure) }
+            pending.clear()
+        }
     }
 
     companion object {
