@@ -13,6 +13,46 @@ class LocalRuntimeAcpLauncher(
     private val runtimeRoot: File,
     private val manifest: LocalRuntimeManifest
 ) {
+    fun registerForegroundRuntime(
+        executableRelativePath: String,
+        arguments: List<String>,
+        workspace: File,
+        onSessionUpdate: (org.json.JSONObject) -> Unit = {},
+        onPermissionRequest: (org.json.JSONObject) -> String = { "reject-once" },
+        onStderr: (String) -> Unit = {}
+    ) {
+        val canonicalWorkspace = workspace.canonicalFile
+        require(canonicalWorkspace.isDirectory && canonicalWorkspace.canRead())
+        RuntimeServiceRegistry.activeWorkspace = canonicalWorkspace
+        RuntimeServiceRegistry.processFactory = {
+            lateinit var created: AcpStdioClient
+            created = launch(
+                executableRelativePath = executableRelativePath,
+                arguments = arguments,
+                workspace = canonicalWorkspace,
+                onSessionUpdate = onSessionUpdate,
+                onPermissionRequest = onPermissionRequest,
+                onStderr = onStderr,
+                onClosed = {
+                    if (RuntimeServiceRegistry.activeClient === created) {
+                        RuntimeServiceRegistry.activeClient = null
+                    }
+                }
+            )
+            try {
+                val handshake = created.initialize()
+                check(handshake.optInt("protocolVersion") == 1) {
+                    "DSH ACP did not negotiate protocol version 1"
+                }
+                RuntimeServiceRegistry.activeClient = created
+                created
+            } catch (failure: Throwable) {
+                created.close()
+                throw failure
+            }
+        }
+    }
+
     fun launch(
         executableRelativePath: String,
         arguments: List<String>,
