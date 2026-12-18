@@ -53,7 +53,6 @@ class RuntimeLifecycleSupervisor(
     fun stop() {
         explicitlyStopped = true
         transition(RuntimeLifecycleState.STOPPING)
-        scheduler.shutdownNow()
         runCatching { process?.close() }
         process = null
         transition(RuntimeLifecycleState.STOPPED)
@@ -107,7 +106,7 @@ class RuntimeLifecycleSupervisor(
         runCatching { onStateChanged(next, detail) }
     }
 
-    override fun close() = stop()
+    override fun close() {\n        stop()\n        scheduler.shutdownNow()\n    }
 
     companion object {
         const val DEFAULT_HEALTH_INTERVAL_MILLIS = 2_000L
