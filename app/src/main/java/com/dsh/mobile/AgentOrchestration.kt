@@ -1,0 +1,124 @@
+package com.dsh.mobile
+
+import java.util.UUID
+
+enum class AgentRole { PLANNER, RESEARCHER, DEVELOPER, TESTER, REVIEWER, GENERAL }
+enum class AgentTaskStatus { DRAFT, PLANNED, RUNNING, WAITING_APPROVAL, SUCCEEDED, FAILED, CANCELLED }
+enum class AgentStepStatus { PENDING, RUNNING, WAITING_APPROVAL, SUCCEEDED, FAILED, SKIPPED }
+enum class ToolRisk { READ_ONLY, WORKSPACE_WRITE, EXECUTION, NETWORK, PUBLISH }
+
+data class AgentStep(val id: String = UUID.randomUUID().toString(), val role: AgentRole, val title: String, val instruction: String, val dependencies: List<String> = emptyList(), val status: AgentStepStatus = AgentStepStatus.PENDING, val attempts: Int = 0, val output: String? = null, val error: String? = null) {
+    init { require(title.isNotBlank() && instruction.isNotBlank()); require(attempts >= 0) }
+}
+
+data class AgentTask(val id: String = UUID.randomUUID().toString(), val goal: String, val status: AgentTaskStatus = AgentTaskStatus.DRAFT, val steps: List<AgentStep> = emptyList(), val createdAtEpochMillis: Long = System.currentTimeMillis(), val updatedAtEpochMillis: Long = createdAtEpochMillis) { init { require(goal.isNotBlank()) } }
+
+data class ToolDescriptor(val name: String, val description: String, val risk: ToolRisk, val requiredApproval: Boolean = risk != ToolRisk.READ_ONLY) {
+    init { require(name.matches(Regex("^[a-z][a-z0-9_.-]{1,63}$"))); require(description.isNotBlank()) }
+}
+
+data class ToolInvocation(val id: String = UUID.randomUUID().toString(), val taskId: String, val stepId: String, val toolName: String, val arguments: Map<String, String> = emptyMap())
+enum class ApprovalDecision { APPROVE_ONCE, REJECT }
+data class PendingToolApproval(val invocation: ToolInvocation, val descriptor: ToolDescriptor, val reason: String)
+
+sealed class ToolExecutionResult {
+    data class Completed(val output: String) : ToolExecutionResult()
+    data class NeedsApproval(val approval: PendingToolApproval) : ToolExecutionResult()
+    data class Rejected(val reason: String) : ToolExecutionResult()
+    data class Failed(val reason: String) : ToolExecutionResult()
+}
+
+/** Agents can invoke only registered tools. Risky operations require one-shot, invocation-bound approval. */
+class AgentToolBroker {
+    fun interface ToolHandler { fun execute(arguments: Map<String, String>): String }
+    private data class RegisteredTool(val descriptor: ToolDescriptor, val handler: ToolHandler)
+    private val tools = LinkedHashMap<String, RegisteredTool>()
+    private val pending = LinkedHashMap<String, PendingToolApproval>()
+
+    @Synchronized fun register(descriptor: ToolDescriptor, handler: ToolHandler) {
+        require(!tools.containsKey(descriptor.name)) { "Tool is already registered" }
+        tools[descriptor.name] = RegisteredTool(descriptor, handler)
+    }
+
+    @Synchronized fun invoke(invocation: ToolInvocation): ToolExecutionResult {
+        val tool = tools[invocation.toolName] ?: return ToolExecutionResult.Rejected("Tool is not allowlisted")
+        if (tool.descriptor.requiredApproval) {
+            val approval = PendingToolApproval(invocation, tool.descriptor, "This action has ${tool.descriptor.risk.name.lowercase()} risk")
+            pending[invocation.id] = approval
+            return ToolExecutionResult.NeedsApproval(approval)
+        }
+        return execute(tool, invocation)
+    }
+
+    @Synchronized fun decide(invocationId: String, decision: ApprovalDecision): ToolExecutionResult {
+        val approval = pending.remove(invocationId) ?: return ToolExecutionResult.Rejected("Approval is missing, expired, or already consumed")
+        if (decision == ApprovalDecision.REJECT) return ToolExecutionResult.Rejected("User rejected the action")
+        val tool = tools[approval.invocation.toolName] ?: return ToolExecutionResult.Rejected("Tool was unregistered")
+        return execute(tool, approval.invocation)
+    }
+
+    @Synchronized fun pendingApprovals(): List<PendingToolApproval> = pending.values.toList()
+    private fun execute(tool: RegisteredTool, invocation: ToolInvocation): ToolExecutionResult = try {
+        ToolExecutionResult.Completed(tool.handler.execute(invocation.arguments))
+    } catch (failure: Exception) { ToolExecutionResult.Failed(failure.message ?: "Tool execution failed") }
+}
+
+/** Deterministic task-state reducer shared by UI, persistence and model adapters. */
+object AgentTaskReducer {
+    fun plan(task: AgentTask, steps: List<AgentStep>): AgentTask {
+        require(task.status == AgentTaskStatus.DRAFT); require(steps.isNotEmpty())
+        val ids = steps.map { it.id }.toSet(); require(ids.size == steps.size) { "Duplicate step IDs" }
+        steps.forEach { step -> require(step.dependencies.all { it in ids && it != step.id }) { "Unknown/self dependency" } }
+        require(isAcyclic(steps)) { "Agent plan contains a dependency cycle" }
+        return task.copy(status = AgentTaskStatus.PLANNED, steps = steps, updatedAtEpochMillis = now())
+    }
+
+    fun start(task: AgentTask, stepId: String): AgentTask = updateStep(task, stepId) { step ->
+        require(task.status == AgentTaskStatus.PLANNED || task.status == AgentTaskStatus.RUNNING)
+        require(step.status == AgentStepStatus.PENDING || step.status == AgentStepStatus.FAILED)
+        require(step.dependencies.all { dependency -> task.steps.first { it.id == dependency }.status == AgentStepStatus.SUCCEEDED }) { "Step dependencies are not complete" }
+        step.copy(status = AgentStepStatus.RUNNING, attempts = step.attempts + 1, error = null)
+    }.copy(status = AgentTaskStatus.RUNNING)
+
+    fun waitingApproval(task: AgentTask, stepId: String): AgentTask = updateStep(task, stepId) { step ->
+        require(step.status == AgentStepStatus.RUNNING); step.copy(status = AgentStepStatus.WAITING_APPROVAL)
+    }.copy(status = AgentTaskStatus.WAITING_APPROVAL)
+
+    fun complete(task: AgentTask, stepId: String, output: String): AgentTask {
+        require(output.isNotBlank())
+        val updated = updateStep(task, stepId) { step ->
+            require(step.status == AgentStepStatus.RUNNING || step.status == AgentStepStatus.WAITING_APPROVAL)
+            step.copy(status = AgentStepStatus.SUCCEEDED, output = output, error = null)
+        }
+        return updated.copy(status = if (updated.steps.all { it.status == AgentStepStatus.SUCCEEDED || it.status == AgentStepStatus.SKIPPED }) AgentTaskStatus.SUCCEEDED else AgentTaskStatus.RUNNING)
+    }
+
+    fun fail(task: AgentTask, stepId: String, error: String, maxAttempts: Int = 2): AgentTask {
+        require(error.isNotBlank() && maxAttempts >= 1)
+        val updated = updateStep(task, stepId) { step -> require(step.status == AgentStepStatus.RUNNING); step.copy(status = AgentStepStatus.FAILED, error = error) }
+        val step = updated.steps.first { it.id == stepId }
+        return updated.copy(status = if (step.attempts < maxAttempts) AgentTaskStatus.PLANNED else AgentTaskStatus.FAILED)
+    }
+
+    fun cancel(task: AgentTask): AgentTask {
+        require(task.status != AgentTaskStatus.SUCCEEDED && task.status != AgentTaskStatus.FAILED)
+        return task.copy(status = AgentTaskStatus.CANCELLED, steps = task.steps.map { if (it.status == AgentStepStatus.PENDING) it.copy(status = AgentStepStatus.SKIPPED) else it }, updatedAtEpochMillis = now())
+    }
+
+    private fun updateStep(task: AgentTask, id: String, transform: (AgentStep) -> AgentStep): AgentTask {
+        require(task.status != AgentTaskStatus.CANCELLED && task.status != AgentTaskStatus.SUCCEEDED)
+        require(task.steps.any { it.id == id }) { "Unknown step" }
+        return task.copy(steps = task.steps.map { if (it.id == id) transform(it) else it }, updatedAtEpochMillis = now())
+    }
+
+    private fun isAcyclic(steps: List<AgentStep>): Boolean {
+        val byId = steps.associateBy { it.id }; val visiting = HashSet<String>(); val visited = HashSet<String>()
+        fun visit(id: String): Boolean {
+            if (id in visiting) return false; if (id in visited) return true
+            visiting.add(id); byId.getValue(id).dependencies.forEach { if (!visit(it)) return false }
+            visiting.remove(id); visited.add(id); return true
+        }
+        return steps.all { visit(it.id) }
+    }
+    private fun now() = System.currentTimeMillis()
+}
