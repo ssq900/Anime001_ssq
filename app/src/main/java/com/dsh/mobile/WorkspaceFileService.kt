@@ -22,7 +22,7 @@ class WorkspaceFileService(workspace: File) {
         val directory = resolve(relativeDirectory)
         require(directory.isDirectory && directory.canRead()) { "Directory is not readable" }
         return (directory.listFiles() ?: emptyArray())
-            .filter { isInsideWorkspace(it) }
+            .filter { it.canonicalFile.path == it.absoluteFile.path && isInsideWorkspace(it) }
             .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
             .map { file ->
                 WorkspaceEntry(
