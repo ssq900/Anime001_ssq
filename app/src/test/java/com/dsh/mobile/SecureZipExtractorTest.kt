@@ -12,10 +12,10 @@ class SecureZipExtractorTest {
     @Test fun extractsNestedFilesIntoNewStagingDirectory() {
         val temp = createTempDir(prefix = "dsh-zip-test")
         try {
-            val archive = zip(temp, "rootfs/bin/node" to "binary", "etc/os-release" to "linux")
+            val archive = zip(temp, "rootfs/" to "", "rootfs/bin/node" to "binary", "etc/os-release" to "linux")
             val destination = File(temp, "staging")
             val result = SecureZipExtractor().extract(archive, destination)
-            assertEquals(2, result.entries)
+            assertEquals(3, result.entries)
             assertEquals(11L, result.expandedBytes)
             assertEquals("binary", File(destination, "rootfs/bin/node").readText())
             assertEquals("linux", File(destination, "etc/os-release").readText())
