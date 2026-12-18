@@ -15,7 +15,7 @@ class WorkspaceGitService(private val commands: WorkspaceCommandExecutor) {
 
     fun unstageAll(approved: Boolean): WorkspaceCommandResult {
         require(approved) { "Unstaging changes requires explicit approval" }
-        return commands.execute("git reset --")
+        return commands.execute("git reset HEAD -- .")
     }
 
     fun commit(message: String, approved: Boolean): WorkspaceCommandResult {
