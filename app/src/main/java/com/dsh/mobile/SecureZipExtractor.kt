@@ -102,7 +102,8 @@ class SecureZipExtractor(
         require(!name.contains('\\')) { "Backslash paths are forbidden" }
         require(!Regex("^[A-Za-z]:").containsMatchIn(name)) { "Drive-qualified paths are forbidden" }
         val isDirectory = name.endsWith("/")
-        val parts = name.split('/')
+        val path = if (isDirectory) name.dropLast(1) else name
+        val parts = path.split('/')
         require(parts.none { it.isEmpty() || it == "." || it == ".." }) {
             "Archive path traversal is forbidden"
         }
