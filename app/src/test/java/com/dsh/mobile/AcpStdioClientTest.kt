@@ -48,7 +48,7 @@ done
                 assertEquals("end_turn", response.getString("stopReason"))
                 assertEquals("hello from DSH", received.toString())
                 subscription.close()
-                assertTrue(client.closeSession(session.id).has("jsonrpc").not())
+                assertEquals(0, client.closeSession(session.id).length())
             } finally {
                 client.close()
             }
