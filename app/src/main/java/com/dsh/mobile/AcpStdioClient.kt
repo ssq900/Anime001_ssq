@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
 
 /**
  * ACP v1 client for a DSH process whose stdin/stdout are dedicated to NDJSON.
@@ -36,6 +37,10 @@ class AcpStdioClient(
     @Volatile private var closed = false
     @Volatile private var terminalFailure: Throwable? = null
     private val sessionUpdateListeners = CopyOnWriteArrayList<(JSONObject) -> Unit>().apply { add(onSessionUpdate) }
+    private val permissionExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "dsh-acp-permissions").apply { isDaemon = true }
+    }
+    @Volatile private var permissionRequestHandler: (JSONObject) -> String = onPermissionRequest
 
     override val isAlive: Boolean get() = !closed && process.isAlive
 
@@ -190,7 +195,9 @@ class AcpStdioClient(
                         }
                     }
                     is AcpInboundMessage.Notification -> dispatchNotification(message.method, message.params)
-                    is AcpInboundMessage.Request -> dispatchRequest(message.id, message.method, message.params)
+                    is AcpInboundMessage.Request -> permissionExecutor.execute {
+                        runCatching { dispatchRequest(message.id, message.method, message.params) }
+                    }
                 }
             }
             if (!closed) failAll(IllegalStateException("DSH ACP stdout closed"))
@@ -211,7 +218,7 @@ class AcpStdioClient(
         try {
             when (method) {
                 "session/request_permission" -> {
-                    val selected = runCatching { onPermissionRequest(params) }.getOrDefault("reject-once")
+                    val selected = runCatching { permissionRequestHandler(params) }.getOrDefault("reject-once")
                     val allowed = params.optJSONArray("options") ?: JSONArray()
                     val optionExists = (0 until allowed.length()).any {
                         allowed.optJSONObject(it)?.optString("optionId") == selected
@@ -260,6 +267,7 @@ class AcpStdioClient(
         pending.values.forEach { it.completeExceptionally(failure) }
         pending.clear()
         runCatching { output.close() }
+        permissionExecutor.shutdownNow()
         if (process.isAlive) {
             process.destroy()
             Thread({
