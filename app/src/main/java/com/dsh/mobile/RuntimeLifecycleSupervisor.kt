@@ -41,6 +41,7 @@ class RuntimeLifecycleSupervisor(
 
     @Synchronized
     fun start() {
+        check(!scheduler.isShutdown) { "Runtime supervisor has been closed" }
         check(state == RuntimeLifecycleState.STOPPED || state == RuntimeLifecycleState.FAILED) {
             "Runtime is already active"
         }
@@ -60,7 +61,9 @@ class RuntimeLifecycleSupervisor(
 
     fun currentState(): RuntimeLifecycleState = state
 
+    @Synchronized
     private fun launch(restarting: Boolean) {
+        if (explicitlyStopped || scheduler.isShutdown) return
         transition(if (restarting) RuntimeLifecycleState.RESTARTING else RuntimeLifecycleState.STARTING)
         try {
             val child = processFactory()
