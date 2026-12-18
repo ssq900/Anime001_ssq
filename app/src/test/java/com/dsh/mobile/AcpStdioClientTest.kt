@@ -14,7 +14,7 @@ class AcpStdioClientTest {
             script.writeText(
                 """#!/bin/sh
 while IFS= read -r line; do
-  case "${'
+  case "${'$'}line" in
     *'"method":"initialize"'*)
       printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
       ;;
