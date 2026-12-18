@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
 /** Native chat and approval surface backed by the real DSH ACP transport. */
 class NativeWorkbenchActivity : AppCompatActivity() {
     private val worker = Executors.newSingleThreadExecutor()
+    private val agentWorker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
@@ -167,116 +168,117 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     private fun buildTasks() {
-        val tasks = runCatching { AgentTaskStore(this).recent(100) }.getOrElse {
-            showUnavailable("任务", "任务数据库暂不可用：" + (it.message ?: "未知错误"))
-            return
+        val create = Button(this).apply {
+            text = "＋ 规划并执行多 Agent 任务"
+            isAllCaps = false
+            setOnClickListener {
+                val goalInput = EditText(this@NativeWorkbenchActivity).apply {
+                    hint = "描述你希望 Agent 完成的目标…"
+                    minLines = 3
+                    maxLines = 6
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                AlertDialog.Builder(this@NativeWorkbenchActivity)
+                    .setTitle("新建 Agent 任务")
+                    .setMessage("DSH 将先生成依赖任务图，再由不同角色的 Agent 按依赖顺序执行。")
+                    .setView(goalInput)
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("规划并执行") { _, _ ->
+                        startAgentTask(goalInput.text.toString().trim())
+                    }
+                    .show()
+            }
         }
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(create, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        val store = AgentTaskStore(applicationContext)
+        val tasks = runCatching { store.recent(50) }.getOrDefault(emptyList())
         if (tasks.isEmpty()) {
-            list.addView(TextView(this).apply {
-                text = "还没有已保存的 Agent 任务。任务计划由上层 Planner 创建，执行状态和步骤结果会保存在本机 SQLite。"
-                setTextColor(COLOR_MUTED)
-                textSize = 13f
-                setPadding(dp(12), dp(12), dp(12), dp(12))
-            })
+            showUnavailable("暂无 Agent 任务", "创建任务后，DSH 会先规划多角色依赖图，再逐步执行并保存进度。")
+            return
         }
         tasks.forEach { task ->
-            list.addView(Button(this).apply {
-                text = task.status.name + " · " + task.goal.take(48) + "\n" +
-                    task.steps.count { it.status == AgentStepStatus.SUCCEEDED } + "/" + task.steps.size + " 步完成"
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                isAllCaps = false
-                setOnClickListener {
-                    val details = task.steps.joinToString("\n\n") { step ->
-                        step.role.name + " · " + step.title + "\n状态：" + step.status.name +
-                            "\n尝试次数：" + step.attempts +
-                            (step.error?.let { "\n错误：" + it } ?: "") +
-                            (step.output?.let { "\n结果：" + it.take(500) } ?: "")
-                    }
-                    showMessage(task.goal, details.ifBlank { "任务没有步骤" })
-                }
-            }, LinearLayout.LayoutParams(-1, dp(66)).apply { bottomMargin = dp(6) })
-        }
-        val scrollView = ScrollView(this).apply { addView(list) }
-        content.addView(scrollView, LinearLayout.LayoutParams(-1, -1))
-    }
-
-    private fun showModelSettings() {
-        val client = RuntimeServiceRegistry.activeClient ?: return
-        val current = session ?: return
-        val settings = modelSettings
-        if (settings.isEmpty()) {
-            showMessage("模型设置", "当前 DSH 会话没有公布可切换的模型配置选项。")
-            return
-        }
-        val adapter = AcpModelAdapter(client)
-        val model = settings.firstOrNull { it.id == "model" }
-        val reasoning = settings.firstOrNull { it.id == "reasoning_effort" }
-        val labels = ArrayList<String>()
-        val options = ArrayList<ModelSetting>()
-        if (model != null) {
-            labels += "模型：" + (adapter.selectedModel(settings) ?: "未指定")
-            options += model
-        }
-        if (reasoning != null) {
-            labels += "推理强度：" + (adapter.selectedReasoningEffort(settings) ?: "未指定")
-            options += reasoning
-        }
-        AlertDialog.Builder(this)
-            .setTitle("DSH 模型配置")
-            .setItems(labels.toTypedArray()) { _, index -> showModelChoice(current, adapter, options[index]) }
-            .setNegativeButton("关闭", null)
-            .show()
-    }
-
-    private fun showModelChoice(
-        current: AcpStdioClient.Session,
-        adapter: AcpModelAdapter,
-        setting: ModelSetting
-    ) {
-        if (setting.choices.isEmpty()) {
-            showMessage(setting.label, "DSH 没有公布可选值。")
-            return
-        }
-        val labels = setting.choices.map { choice ->
-            (choice.groupLabel?.let { "$it · " } ?: "") + choice.label +
-                (if (choice.selected) "  ✓" else "")
-        }
-        AlertDialog.Builder(this)
-            .setTitle("选择" + setting.label)
-            .setItems(labels.toTypedArray()) { _, index ->
-                val choice = setting.choices[index]
-                worker.execute {
-                    val updated = runCatching { adapter.select(current.id, setting, choice.value) }
-                    main.post {
-                        updated.fold(
-                            {
-                                modelSettings = it
-                                refreshModelButton()
-                                status.text = "已更新 DSH " + setting.label
-                            },
-                            { showMessage("设置失败", it.message ?: "DSH 拒绝了该配置") }
-                        )
-                    }
-                }
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = rounded(COLOR_PANEL, 14)
             }
-            .setNegativeButton("取消", null)
-            .show()
+            card.addView(TextView(this).apply {
+                text = task.goal
+                textSize = 14f
+                setTextColor(COLOR_TEXT)
+                setTypeface(null, Typeface.BOLD)
+            })
+            card.addView(TextView(this).apply {
+                text = "${task.status} · ${task.steps.count { it.status == AgentStepStatus.SUCCEEDED }}/${task.steps.size} 步已完成"
+                textSize = 12f
+                setTextColor(COLOR_MUTED)
+                setPadding(0, dp(6), 0, dp(6))
+            })
+            task.steps.forEach { step ->
+                card.addView(TextView(this).apply {
+                    text = "• ${step.role}  ${step.title}  —  ${step.status}"
+                    textSize = 12f
+                    setTextColor(COLOR_TEXT)
+                    setPadding(dp(4), dp(3), 0, dp(3))
+                })
+            }
+            content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
     }
 
-    private fun refreshModelButton() {
-        val client = RuntimeServiceRegistry.activeClient ?: return
-        val adapter = AcpModelAdapter(client)
-        val model = adapter.selectedModel(modelSettings) ?: "模型"
-        val reasoning = adapter.selectedReasoningEffort(modelSettings)
-        modelButton?.text = if (reasoning == null) model else "$model · $reasoning"
-    }
-
-    private fun workspaceContext(): Triple<java.io.File, java.io.File, LocalRuntimeManifest>? {
-        val workspace = RuntimeServiceRegistry.activeWorkspace ?: return null
-        val root = RuntimeServiceRegistry.activeRuntimeRoot ?: return null
-        val manifest = RuntimeServiceRegistry.activeManifest ?: return null
-        return Triple(workspace, root, manifest)
+    private fun startAgentTask(goal: String) {
+        if (goal.isBlank() || goal.length > 4_000) {
+            status.text = "任务描述不能为空，且不能超过 4000 个字符"
+            return
+        }
+        val client = RuntimeServiceRegistry.activeClient
+        val workspace = RuntimeServiceRegistry.activeWorkspace
+        if (client == null || workspace == null) {
+            status.text = "本机 DSH 未连接，无法规划或执行 Agent 任务"
+            return
+        }
+        status.text = "DSH 正在规划多 Agent 任务…"
+        agentWorker.execute {
+            val store = AgentTaskStore(applicationContext)
+            try {
+                val task = AcpTaskPlanner(client).plan(goal, workspace)
+                store.save(task)
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "任务已规划 · 共 ${task.steps.size} 个 Agent 步骤"
+                        if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                    }
+                }
+                val scheduler = AcpAgentScheduler(
+                    client = client,
+                    store = store,
+                    onTaskChanged = { changed ->
+                        main.post {
+                            if (!isFinishing && !isDestroyed) {
+                                status.text = "Agent 任务 · ${changed.status} · ${changed.steps.count { it.status == AgentStepStatus.SUCCEEDED }}/${changed.steps.size}"
+                                if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                            }
+                        }
+                    }
+                )
+                val result = scheduler.execute(task, workspace)
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "Agent 任务结束 · ${result.status}"
+                        if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                    }
+                }
+            } catch (failure: Exception) {
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "Agent 任务失败：${failure.message ?: "未知错误"}"
+                        if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                    }
+                }
+            } finally {
+                store.close()
+            }
+        }
     }
 
     private fun buildTerminal() {
@@ -768,6 +770,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             worker.execute { runCatching { client.closeSession(active.id) } }
         }
         worker.shutdown()
+        agentWorker.shutdown()
         super.onDestroy()
     }
 
