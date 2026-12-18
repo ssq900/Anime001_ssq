@@ -1,7 +1,6 @@
 package com.dsh.mobile
 
 import android.os.Build
-import android.util.Base64
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.json.JSONArray
@@ -80,7 +79,7 @@ data class OfficialDshRuntimeManifest(
         ): OfficialDshRuntimeManifest = verifyAndParseWithKey(
             manifestBytes, signatureBase64, expectedAbi, appVersion,
             installedSequence, userRequestedRollback,
-            Base64.decode(PINNED_RAW_PUBLIC_KEY_BASE64, Base64.DEFAULT)
+            org.bouncycastle.util.encoders.Base64.decode(PINNED_RAW_PUBLIC_KEY_BASE64)
         )
 
         /** Visible for deterministic tests; production callers must use verifyAndParse(). */
@@ -102,7 +101,7 @@ data class OfficialDshRuntimeManifest(
             }
 
             val signatureBytes = try {
-                java.util.Base64.getMimeDecoder().decode(signatureBase64)
+                org.bouncycastle.util.encoders.Base64.decode(signatureBase64)
             } catch (_: IllegalArgumentException) {
                 throw IllegalArgumentException("Runtime manifest signature is not valid base64")
             }
@@ -238,6 +237,12 @@ data class OfficialDshRuntimeManifest(
                     "Runtime layer expansion limits are invalid"
                 }
                 val owns = parseGuestPaths(item.getJSONArray("owns"))
+                val layerId = item.getString("id")
+                val layerAsset = parseFileAsset(item)
+                require(layerId.matches(Regex("^[A-Za-z0-9._-]+-[a-f0-9]{12}$")) &&
+                    layerId.endsWith("-" + layerAsset.sha256.take(12))) {
+                    "Runtime layer id does not match its archive digest"
+                }
                 val excludes = if (item.has("excludes")) {
                     parseGuestPaths(item.getJSONArray("excludes"))
                 } else emptyList()
@@ -249,7 +254,7 @@ data class OfficialDshRuntimeManifest(
                     "Harness layer ownership is incomplete"
                 }
                 layers.add(Layer(
-                    name, item.getString("id"), parseFileAsset(item),
+                    name, layerId, layerAsset,
                     compression, windowLog, format, unpackedSize, entries, owns, excludes
                 ))
             }
