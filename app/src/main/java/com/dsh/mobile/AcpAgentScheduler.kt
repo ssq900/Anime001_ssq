@@ -15,6 +15,8 @@ class AcpAgentScheduler(
     private val maxAttemptsPerStep: Int = 2,
     private val onTaskChanged: (AgentTask) -> Unit = {}
 ) {
+    @Volatile private var activeSessionId: String? = null
+    @Volatile private var cancellationRequested = false
     init { require(maxAttemptsPerStep in 1..5) }
 
     fun execute(task: AgentTask, workspace: File): AgentTask {
@@ -24,10 +26,15 @@ class AcpAgentScheduler(
         val root = workspace.canonicalFile
         require(root.isDirectory && root.canRead()) { "Workspace is unavailable" }
         var current = task
+        cancellationRequested = false
         persist(current)
 
         while (current.steps.any { it.status == AgentStepStatus.PENDING || it.status == AgentStepStatus.FAILED }) {
-            check(!Thread.currentThread().isInterrupted) { "Agent task was cancelled" }
+            if (cancellationRequested || Thread.currentThread().isInterrupted) {
+                current = AgentTaskReducer.cancel(current)
+                persist(current)
+                return current
+            }
             val ready = current.steps.firstOrNull { step ->
                 (step.status == AgentStepStatus.PENDING || step.status == AgentStepStatus.FAILED) &&
                     step.dependencies.all { dependency ->
@@ -41,6 +48,11 @@ class AcpAgentScheduler(
                 val output = runStep(current, ready, root)
                 current = AgentTaskReducer.complete(current, ready.id, output)
             } catch (failure: Exception) {
+                if (cancellationRequested || Thread.currentThread().isInterrupted) {
+                    current = AgentTaskReducer.cancel(current)
+                    persist(current)
+                    return current
+                }
                 current = AgentTaskReducer.fail(
                     current,
                     ready.id,
@@ -64,8 +76,14 @@ class AcpAgentScheduler(
         return current
     }
 
+    fun cancel() {
+        cancellationRequested = true
+        activeSessionId?.let { sessionId -> runCatching { client.cancel(sessionId) } }
+    }
+
     private fun runStep(task: AgentTask, step: AgentStep, workspace: File): String {
         val session = client.createSession(workspace.absolutePath)
+        activeSessionId = session.id
         val output = StringBuilder()
         val listener = client.addSessionUpdateListener { params ->
             if (params.optString("sessionId") == session.id) {
@@ -105,6 +123,7 @@ class AcpAgentScheduler(
         } finally {
             listener.close()
             runCatching { client.closeSession(session.id) }
+            if (activeSessionId == session.id) activeSessionId = null
         }
     }
 
