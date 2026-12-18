@@ -3,7 +3,7 @@ package com.dsh.mobile
 import android.annotation.TargetApi
 import android.os.Build
 import java.io.File
-import java.io.FileInputStream
+import java.io.BufferedInputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -118,7 +118,7 @@ class LocalRuntimeProcessHost(
 
     private fun drain(stream: java.io.InputStream, threadName: String): Thread =
         Thread({
-            FileInputStream(stream.fdOrFallback()).use { input ->
+            BufferedInputStream(stream).use { input ->
                 val buffer = ByteArray(4096)
                 val line = StringBuilder()
                 while (true) {
@@ -181,7 +181,8 @@ class LocalRuntimeProcessHost(
             require(canonical.path.startsWith(root.path + File.separator)) {
                 "Runtime executable escapes the installed runtime"
             }
-            require(canonical == executable.absoluteFile.normalizeFile()) {
+            val lexical = executable.absoluteFile.toPath().normalize().toFile()
+            require(canonical == lexical) {
                 "Runtime executable must not traverse symbolic links"
             }
             require(canonical.isFile && canonical.canExecute()) {
@@ -200,6 +201,5 @@ class LocalRuntimeProcessHost(
             }
         }
 
-        private fun File.normalizeFile(): File = File(absolutePath).canonicalFile
     }
 }
