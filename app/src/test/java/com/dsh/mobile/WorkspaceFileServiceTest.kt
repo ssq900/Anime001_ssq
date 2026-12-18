@@ -11,6 +11,7 @@ class WorkspaceFileServiceTest {
     fun createsReadsAndAtomicallyUpdatesWorkspaceFile() {
         val root = Files.createTempDirectory("dsh-workspace").toFile()
         try {
+            java.io.File(root, "notes").mkdirs()
             val service = WorkspaceFileService(root)
             service.write("notes/todo.txt", "first", createOnly = true)
             val hash = service.sha256("notes/todo.txt")
