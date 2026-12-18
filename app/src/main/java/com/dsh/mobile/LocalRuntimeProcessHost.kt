@@ -178,6 +178,7 @@ class LocalRuntimeProcessHost(
         }
 
         @JvmStatic
+        @JvmStatic
         fun validateExecutable(
             runtimeRoot: File,
             manifest: LocalRuntimeManifest,
@@ -188,14 +189,14 @@ class LocalRuntimeProcessHost(
                 "Executable is not allowlisted by the signed runtime manifest"
             }
             require(!executableRelativePath.startsWith("/") &&
-                !executableRelativePath.contains('\\\\') &&
+                !executableRelativePath.contains('\\') &&
                 executableRelativePath.split('/').none { it.isEmpty() || it == "." || it == ".." }) {
                 "Executable path is invalid"
             }
             require(arguments.size <= 128 && arguments.sumOf { it.length.toLong() } <= 32_768) {
                 "Runtime argument list is too large"
             }
-            require(arguments.none { it.contains('\\u0000') }) { "Runtime argument contains a NUL byte" }
+            require(arguments.none { it.contains('\u0000') }) { "Runtime argument contains a NUL byte" }
             val root = runtimeRoot.canonicalFile
             require(root.isDirectory) { "Runtime root is unavailable" }
             val executable = File(root, executableRelativePath)
