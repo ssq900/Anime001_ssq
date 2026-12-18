@@ -1,0 +1,103 @@
+package com.dsh.mobile
+
+import android.annotation.TargetApi
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+
+/**
+ * Publishes a fully verified runtime by atomically replacing a small version pointer.
+ * Version directories are immutable and retained so the previous runtime can be restored.
+ */
+@TargetApi(26)
+object LocalRuntimeActivation {
+    @JvmStatic
+    fun activate(runtimeRoot: File, stagingDirectory: File, manifest: LocalRuntimeManifest): File {
+        require(runtimeRoot.isDirectory || runtimeRoot.mkdirs()) { "Runtime root is unavailable" }
+        val root = runtimeRoot.canonicalFile
+        val stagingRoot = File(root, "staging").canonicalFile
+        val staging = stagingDirectory.canonicalFile
+        require(staging.path.startsWith(stagingRoot.path + File.separator)) {
+            "Staging directory must be inside the runtime staging area"
+        }
+        require(staging.isDirectory) { "Runtime staging directory is missing" }
+
+        LocalRuntimePermissions.applyExecutables(staging, manifest)
+        manifest.executablePaths.forEach { relative ->
+            require(File(staging, relative).isFile) { "Runtime executable is missing: " + relative }
+        }
+
+        val versions = File(root, "versions")
+        require(versions.isDirectory || versions.mkdirs()) { "Cannot create runtime versions directory" }
+        val versionName = manifest.runtimeVersion + "-" + manifest.abi
+        require(versionName.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"))) {
+            "Invalid runtime version directory"
+        }
+        val destination = File(versions, versionName)
+        require(!destination.exists()) { "This runtime version is already installed" }
+
+        Files.move(staging.toPath(), destination.toPath(), ATOMIC_MOVE)
+        try {
+            val activePointer = File(root, ACTIVE_POINTER)
+            val previousPointer = File(root, PREVIOUS_POINTER)
+            val current = readPointer(activePointer)
+            if (current != null) writePointer(previousPointer, current)
+            writePointer(activePointer, versionName)
+            return destination
+        } catch (failure: Exception) {
+            destination.deleteRecursively()
+            throw failure
+        }
+    }
+
+    @JvmStatic
+    fun rollback(runtimeRoot: File): File {
+        val root = runtimeRoot.canonicalFile
+        val activePointer = File(root, ACTIVE_POINTER)
+        val previousPointer = File(root, PREVIOUS_POINTER)
+        val previous = readPointer(previousPointer)
+            ?: throw IllegalStateException("No previous runtime is available")
+        val versions = File(root, "versions").canonicalFile
+        val destination = File(versions, previous).canonicalFile
+        require(destination.path.startsWith(versions.path + File.separator)) {
+            "Previous runtime pointer is invalid"
+        }
+        require(destination.isDirectory) { "Previous runtime directory is missing" }
+
+        val current = readPointer(activePointer)
+        writePointer(previousPointer, current ?: previous)
+        writePointer(activePointer, previous)
+        return destination
+    }
+
+    @JvmStatic
+    fun activeRuntime(runtimeRoot: File): File? {
+        val root = runtimeRoot.canonicalFile
+        val version = readPointer(File(root, ACTIVE_POINTER)) ?: return null
+        val versions = File(root, "versions").canonicalFile
+        val active = File(versions, version).canonicalFile
+        require(active.path.startsWith(versions.path + File.separator)) { "Active runtime pointer is invalid" }
+        return active.takeIf { it.isDirectory }
+    }
+
+    private fun readPointer(pointer: File): String? {
+        if (!pointer.isFile) return null
+        val value = pointer.readText(Charsets.UTF_8).trim()
+        if (value.isEmpty()) return null
+        require(value.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"))) {
+            "Runtime version pointer is invalid"
+        }
+        return value
+    }
+
+    private fun writePointer(pointer: File, value: String) {
+        require(value.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")))
+        val temporary = File(pointer.parentFile, pointer.name + ".tmp")
+        temporary.writeText(value, Charsets.UTF_8)
+        Files.move(temporary.toPath(), pointer.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+    }
+
+    private const val ACTIVE_POINTER = "active-runtime"
+    private const val PREVIOUS_POINTER = "previous-runtime"
+}
