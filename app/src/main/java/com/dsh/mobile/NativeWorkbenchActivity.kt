@@ -104,18 +104,9 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         content.removeAllViews()
         when (tab) {
             TAB_CHAT -> buildChat()
-            TAB_TERMINAL -> showUnavailable(
-                "终端",
-                "ACP 是会话自动化协议，不提供终端执行接口。终端需要独立的工作区执行器、命令白名单和逐次审批；当前版本不会通过 WebView 或任意 Shell 命令伪装终端功能。"
-            )
-            TAB_FILES -> showUnavailable(
-                "文件",
-                "原生文件工作台正在接入受限工作区文件服务。ACP 本身不提供客户端文件系统读写；接入后将采用用户授权的工作区范围、路径校验和写入确认。"
-            )
-            TAB_GIT -> showUnavailable(
-                "Git",
-                "Git 工作台需要绑定真实工作区仓库，并提供状态、diff、暂存、提交和回滚操作。当前尚未接入仓库执行器，因此不会显示模拟的分支或变更。"
-            )
+            TAB_TERMINAL -> buildTerminal()
+            TAB_FILES -> buildFiles()
+            TAB_GIT -> buildGit()
             TAB_APPROVALS -> buildApprovals()
         }
     }
@@ -161,6 +152,299 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         if (session == null) {
             addMessage("系统", "本机 DSH 会话尚未连接。请先安装并验证本机运行时，然后启动前台运行服务。", false)
         }
+    }
+
+    private fun workspaceContext(): Triple<java.io.File, java.io.File, LocalRuntimeManifest>? {
+        val workspace = RuntimeServiceRegistry.activeWorkspace ?: return null
+        val root = RuntimeServiceRegistry.activeRuntimeRoot ?: return null
+        val manifest = RuntimeServiceRegistry.activeManifest ?: return null
+        return Triple(workspace, root, manifest)
+    }
+
+    private fun buildTerminal() {
+        val context = workspaceContext()
+        if (context == null) {
+            showUnavailable("受限终端", "本机运行时或工作区尚未启动。终端仅执行签名清单白名单中的程序，不提供 Shell、管道或重定向。")
+            return
+        }
+        val (workspace, root, manifest) = context
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        panel.addView(TextView(this).apply {
+            text = "命令直接执行，不经过 Shell；每条命令都需要单独确认。PRoot 不是安全沙箱，请只在可信工作区执行代码。"
+            setTextColor(COLOR_MUTED)
+            textSize = 12f
+        })
+        val output = TextView(this).apply {
+            text = "工作目录：" + workspace.name + "\n"
+            setTextColor(COLOR_TEXT)
+            textSize = 12f
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = rounded(COLOR_PANEL, 12)
+        }
+        val outputScroll = ScrollView(this).apply { addView(output) }
+        panel.addView(outputScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        val command = EditText(this).apply {
+            hint = "例如：git status --short"
+            setTextColor(COLOR_TEXT)
+            setHintTextColor(COLOR_MUTED)
+            singleLine = true
+            background = rounded(COLOR_PANEL, 12)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        panel.addView(command, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
+        panel.addView(Button(this).apply {
+            text = "确认并执行"
+            isAllCaps = false
+            setOnClickListener {
+                val line = command.text.toString().trim()
+                if (line.isEmpty()) return@setOnClickListener
+                AlertDialog.Builder(this@NativeWorkbenchActivity)
+                    .setTitle("确认执行命令")
+                    .setMessage("将在 " + workspace.name + " 中直接启动以下白名单程序：\n\n" + line + "\n\n不启用 Shell 语法。命令仍可能修改工作区或访问运行时可见文件。")
+                    .setPositiveButton("批准并执行") { _, _ ->
+                        output.append("\n$ $line\n")
+                        worker.execute {
+                            val result = runCatching { WorkspaceCommandExecutor(root, manifest, workspace).execute(line) }
+                            main.post {
+                                output.append(result.fold(
+                                    { it.output + "\n退出码：" + it.exitCode +
+                                        (if (it.timedOut) "（超时）" else "") +
+                                        (if (it.outputTruncated) "（输出已截断）" else "") + "\n" },
+                                    { "执行失败：" + it.message + "\n" }
+                                ))
+                                outputScroll.post { outputScroll.fullScroll(View.FOCUS_DOWN) }
+                            }
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+        content.addView(panel, LinearLayout.LayoutParams(-1, -1))
+    }
+
+    private fun buildFiles() {
+        val context = workspaceContext()
+        if (context == null) {
+            showUnavailable("文件", "本机运行时或工作区尚未启动。文件访问只允许当前工作区目录，不跟随符号链接。")
+            return
+        }
+        val (workspace, _, _) = context
+        val files = runCatching { WorkspaceFileService(workspace) }.getOrElse {
+            showUnavailable("文件", it.message ?: "工作区不可用")
+            return
+        }
+        var directory = ""
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val path = TextView(this).apply {
+            setTextColor(COLOR_MUTED)
+            textSize = 11f
+        }
+        heading.addView(path, LinearLayout.LayoutParams(0, -2, 1f))
+        heading.addView(Button(this).apply {
+            text = "上级"
+            isAllCaps = false
+            setOnClickListener {
+                directory = directory.substringBeforeLast('/', "")
+                refreshFiles()
+            }
+        })
+        heading.addView(Button(this).apply {
+            text = "新建"
+            isAllCaps = false
+            setOnClickListener {
+                val name = EditText(this@NativeWorkbenchActivity).apply { hint = "相对文件路径" }
+                AlertDialog.Builder(this@NativeWorkbenchActivity)
+                    .setTitle("新建文本文件")
+                    .setView(name)
+                    .setPositiveButton("继续") { _, _ ->
+                        val relative = listOf(directory, name.text.toString().trim()).filter { it.isNotEmpty() }.joinToString("/")
+                        showFileEditor(files, relative, "", null)
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        })
+        panel.addView(heading)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val listScroll = ScrollView(this).apply { addView(list) }
+        panel.addView(listScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        fun refreshFiles() {
+            path.text = if (directory.isEmpty()) workspace.name else workspace.name + "/" + directory
+            list.removeAllViews()
+            val entries = runCatching { files.list(directory) }.getOrElse {
+                list.addView(TextView(this).apply { text = it.message; setTextColor(COLOR_MUTED) })
+                return
+            }
+            if (entries.isEmpty()) {
+                list.addView(TextView(this).apply {
+                    text = "此目录为空"
+                    setTextColor(COLOR_MUTED)
+                    setPadding(dp(8), dp(12), dp(8), dp(12))
+                })
+            }
+            entries.forEach { entry ->
+                list.addView(Button(this).apply {
+                    text = (if (entry.isDirectory) "📁 " else "📄 ") + entry.name +
+                        (if (entry.isDirectory) "" else "  ·  " + entry.sizeBytes + " B")
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    isAllCaps = false
+                    setOnClickListener {
+                        if (entry.isDirectory) {
+                            directory = entry.relativePath
+                            refreshFiles()
+                        } else {
+                            worker.execute {
+                                val result = runCatching { files.read(entry.relativePath) }
+                                val hash = runCatching { files.sha256(entry.relativePath) }.getOrNull()
+                                main.post {
+                                    result.fold(
+                                        { showFileEditor(files, entry.relativePath, it, hash) },
+                                        { showMessage("无法打开文件", it.message ?: "文件不可读取") }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(4) })
+            }
+        }
+        content.addView(panel, LinearLayout.LayoutParams(-1, -1))
+        refreshFiles()
+    }
+
+    private fun showFileEditor(
+        files: WorkspaceFileService,
+        relativePath: String,
+        initialText: String,
+        expectedHash: String?
+    ) {
+        val editor = EditText(this).apply {
+            setText(initialText)
+            setTextColor(COLOR_TEXT)
+            setHintTextColor(COLOR_MUTED)
+            textSize = 13f
+            gravity = Gravity.TOP or Gravity.START
+            minLines = 10
+            maxLines = 24
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = rounded(COLOR_PANEL, 10)
+        }
+        val scrollView = ScrollView(this).apply { addView(editor) }
+        AlertDialog.Builder(this)
+            .setTitle(relativePath)
+            .setView(scrollView)
+            .setPositiveButton("保存") { _, _ ->
+                val changed = editor.text.toString()
+                AlertDialog.Builder(this)
+                    .setTitle("确认写入文件")
+                    .setMessage("将覆盖工作区文件：" + relativePath + "\n写入前会检查文件哈希，防止覆盖外部更新。")
+                    .setPositiveButton("批准写入") { _, _ ->
+                        worker.execute {
+                            val saved = runCatching { files.write(relativePath, changed, expectedHash) }
+                            main.post {
+                                showMessage(if (saved.isSuccess) "保存成功" else "保存失败",
+                                    saved.exceptionOrNull()?.message ?: relativePath)
+                            }
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun buildGit() {
+        val context = workspaceContext()
+        if (context == null) {
+            showUnavailable("Git", "本机运行时或工作区尚未启动。Git 使用签名清单中的 git 可执行文件，不会调用 Shell。")
+            return
+        }
+        val (workspace, root, manifest) = context
+        val git = WorkspaceGitService(WorkspaceCommandExecutor(root, manifest, workspace))
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val output = TextView(this).apply {
+            text = "点击刷新读取真实 Git 状态。"
+            setTextColor(COLOR_TEXT)
+            textSize = 12f
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = rounded(COLOR_PANEL, 12)
+        }
+        val scrollView = ScrollView(this).apply { addView(output) }
+        panel.addView(scrollView, LinearLayout.LayoutParams(-1, 0, 1f))
+        fun runGit(action: String, operation: () -> WorkspaceCommandResult) {
+            worker.execute {
+                val result = runCatching(operation)
+                main.post {
+                    output.text = result.fold(
+                        { action + "\n" + it.output + "\n退出码：" + it.exitCode },
+                        { action + "\n失败：" + it.message }
+                    )
+                }
+            }
+        }
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        buttons.addView(Button(this).apply {
+            text = "状态"
+            isAllCaps = false
+            setOnClickListener { runGit("Git 状态") { git.status() } }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        buttons.addView(Button(this).apply {
+            text = "Diff"
+            isAllCaps = false
+            setOnClickListener { runGit("工作区 Diff") { git.diff() } }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        buttons.addView(Button(this).apply {
+            text = "暂存全部"
+            isAllCaps = false
+            setOnClickListener {
+                confirmLocalAction("暂存所有变更", "执行 git add -A，将工作区全部变更加入暂存区。") {
+                    runGit("暂存结果") { git.stageAll(approved = true) }
+                }
+            }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        panel.addView(buttons)
+        panel.addView(Button(this).apply {
+            text = "提交暂存变更"
+            isAllCaps = false
+            setOnClickListener {
+                val message = EditText(this@NativeWorkbenchActivity).apply { hint = "提交说明" }
+                AlertDialog.Builder(this@NativeWorkbenchActivity)
+                    .setTitle("Git Commit")
+                    .setView(message)
+                    .setPositiveButton("继续") { _, _ ->
+                        val commitMessage = message.text.toString().trim()
+                        confirmLocalAction("确认创建提交", "将在当前仓库执行 git commit：\n" + commitMessage) {
+                            runGit("Commit 结果") { git.commit(commitMessage, approved = true) }
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+        content.addView(panel, LinearLayout.LayoutParams(-1, -1))
+    }
+
+    private fun confirmLocalAction(title: String, description: String, approved: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(description)
+            .setPositiveButton("批准本次操作") { _, _ -> approved() }
+            .setNegativeButton("拒绝", null)
+            .show()
+    }
+
+    private fun showMessage(title: String, message: String) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("确定", null).show()
     }
 
     private fun buildApprovals() {
