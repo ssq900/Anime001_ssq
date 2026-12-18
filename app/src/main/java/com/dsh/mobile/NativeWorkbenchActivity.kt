@@ -651,7 +651,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         historyButtons.addView(Button(this).apply {
             text = "取消暂存"; isAllCaps = false
             setOnClickListener {
-                confirmLocalAction("取消全部暂存", "执行 git reset --，只取消暂存，不删除工作区文件。") {
+                confirmLocalAction("取消全部暂存", "执行 git reset HEAD -- .，只取消暂存，不删除工作区文件。") {
                     runGit("取消暂存结果") { git.unstageAll(approved = true) }
                 }
             }
