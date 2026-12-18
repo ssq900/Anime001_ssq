@@ -131,9 +131,10 @@ class SecureRuntimeLayerExtractor {
         return Result(staging, entryCount, unpackedBytes)
     }
 
-    private fun validateArchivePath(raw: String): String {
-        if (raw.isEmpty() || raw.startsWith("/") || raw.startsWith("./") ||
-            raw.contains('\\') || raw.contains('\u0000') || raw.endsWith("/")) {
+    private fun validateArchivePath(raw: String, directory: Boolean): String {
+        val normalized = if (directory && raw.endsWith("/")) raw.dropLast(1) else raw
+        if (normalized.isEmpty() || normalized.startsWith("/") || normalized.startsWith("./") ||
+            normalized.contains('\\') || normalized.contains('\u0000') || normalized.endsWith("/")) {
             throw IOException("Unsafe runtime archive path")
         }
         val parts = normalized.split('/')
