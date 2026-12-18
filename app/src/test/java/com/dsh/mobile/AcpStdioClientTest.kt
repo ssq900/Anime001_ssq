@@ -16,24 +16,24 @@ class AcpStdioClientTest {
 while IFS= read -r line; do
   case "${'$'}line" in
     *'"method":"initialize"'*)
-      printf '%s\\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+      printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
       ;;
     *'"method":"session/new"'*)
       case "${'$'}line" in
         *'"mcpServers":[]'*)
-          printf '%s\\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"session-1","configOptions":[]}}'
+          printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"session-1","configOptions":[]}}'
           ;;
         *)
-          printf '%s\\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32602,"message":"mcpServers required"}}'
+          printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32602,"message":"mcpServers required"}}'
           ;;
       esac
       ;;
     *'"method":"session/prompt"'*)
-      printf '%s\\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"session-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hello from DSH"}}}}'
-      printf '%s\\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
+      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"session-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hello from DSH"}}}}'
+      printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
       ;;
     *'"method":"session/close"'*)
-      printf '%s\\n' '{"jsonrpc":"2.0","id":4,"result":{}}'
+      printf '%s\n' '{"jsonrpc":"2.0","id":4,"result":{}}'
       ;;
   esac
 done
