@@ -45,14 +45,14 @@ object HostCompatibility {
  * Keeps host identity explicit. A failed local host is never silently redirected to a
  * remote host because that could expose workspace contents or credentials unexpectedly.
  */
-class ExecutionHostRegistry {
+class ExecutionHostRegistry(\n    private val apiLevel: Int = Build.VERSION.SDK_INT,\n    private val abi: String = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()\n) {
     private val hosts = LinkedHashMap<String, ExecutionHost>()
     private var activeHostId: String? = null
 
     @Synchronized fun add(host: ExecutionHost) {
         require(host.id.isNotBlank() && host.displayName.isNotBlank())
         if (host is ExecutionHost.Local) {
-            require(HostCompatibility.supportsLocal()) { "Local runtime is not supported on this device" }
+            require(HostCompatibility.supportsLocal(apiLevel, abi)) { "Local runtime is not supported on this device" }
         }
         hosts[host.id] = host
         if (activeHostId == null) activeHostId = host.id
