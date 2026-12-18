@@ -82,6 +82,12 @@ class AgentToolBroker {
     private fun execute(tool: RegisteredTool, invocation: ToolInvocation): ToolExecutionResult = try {
         ToolExecutionResult.Completed(tool.handler.execute(invocation.arguments))
     } catch (failure: Exception) { ToolExecutionResult.Failed(failure.message ?: "Tool execution failed") }
+
+    companion object {
+        private const val MAX_PENDING_APPROVALS = 128
+        private const val MAX_CONSUMED_INVOCATIONS = 1024
+        private const val APPROVAL_TTL_MILLIS = 5 * 60 * 1000L
+    }
 }
 
 /** Deterministic task-state reducer shared by UI, persistence and model adapters. */
