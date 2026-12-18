@@ -22,7 +22,8 @@ class AcpAgentScheduler(
     private val store: AgentTaskStore? = null,
     private val maxAttemptsPerStep: Int = 2,
     private val onTaskChanged: (AgentTask) -> Unit = {},
-    private val maxParallelSteps: Int = DEFAULT_MAX_PARALLEL_STEPS
+    private val maxParallelSteps: Int = DEFAULT_MAX_PARALLEL_STEPS,
+    private val maxStepOutputChars: Int = AgentResourceLimits.DEFAULT_MAX_STEP_OUTPUT_CHARS
 ) {
     private data class StepResult(
         val stepId: String,
@@ -39,6 +40,7 @@ class AcpAgentScheduler(
     init {
         require(maxAttemptsPerStep in 1..5)
         require(maxParallelSteps in 1..MAX_PARALLEL_STEPS)
+        require(maxStepOutputChars in AgentResourceLimits.MIN_STEP_OUTPUT_CHARS..AgentResourceLimits.MAX_STEP_OUTPUT_CHARS)
     }
 
     fun execute(task: AgentTask, workspace: File): AgentTask {
@@ -277,7 +279,7 @@ class AcpAgentScheduler(
                     if (content?.optString("type") == "text") {
                         synchronized(output) {
                             val chunk = content.optString("text")
-                            val remaining = MAX_STEP_OUTPUT_CHARS - output.length
+                            val remaining = maxStepOutputChars - output.length
                             if (chunk.length > remaining) outputTruncated = true
                             if (remaining > 0) output.append(chunk.take(remaining))
                         }
@@ -315,7 +317,7 @@ class AcpAgentScheduler(
             check(response.optString("stopReason") != "cancelled") { "DSH cancelled the agent step" }
             val result = synchronized(output) {
                 output.toString().trim().let { value ->
-                    if (outputTruncated) value + "\n\n[Output truncated at $MAX_STEP_OUTPUT_CHARS characters.]" else value
+                    if (outputTruncated) value + "\n\n[Output truncated at $maxStepOutputChars characters.]" else value
                 }
             }
             check(result.isNotEmpty()) { "DSH ACP completed without an assistant message" }
