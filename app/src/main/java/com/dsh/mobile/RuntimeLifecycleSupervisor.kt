@@ -106,7 +106,10 @@ class RuntimeLifecycleSupervisor(
         runCatching { onStateChanged(next, detail) }
     }
 
-    override fun close() {\n        stop()\n        scheduler.shutdownNow()\n    }
+    override fun close() {
+        stop()
+        scheduler.shutdownNow()
+    }
 
     companion object {
         const val DEFAULT_HEALTH_INTERVAL_MILLIS = 2_000L
