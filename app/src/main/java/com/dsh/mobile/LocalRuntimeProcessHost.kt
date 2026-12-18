@@ -174,7 +174,6 @@ class LocalRuntimeProcessHost(
         }
 
         @JvmStatic
-        @JvmStatic
         fun validateExecutable(
             runtimeRoot: File,
             manifest: LocalRuntimeManifest,
