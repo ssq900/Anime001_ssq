@@ -80,7 +80,7 @@ DSH Mobile 借鉴编程 Agent、通用任务 Agent、研究 Agent、工作流和
 - **任务图**：步骤依赖、循环检测、状态转换、失败重试上限、取消和完成状态统一由 AgentTaskReducer 管理。
 - **工具能力**：AgentToolBroker 只允许调用显式注册的工具；未知工具拒绝执行。
 - **人工审批**：写文件、命令执行、网络和发布等风险操作默认要求逐次批准；批准绑定单次 invocation，五分钟过期且不可重放。
-- **适配边界**：本次提交实现的是可测试的调度与安全内核，不包含模型 API、真实 MCP stdio 进程、浏览器自动化或 shell 执行器。未来通过受限 ToolHandler 接入本机/远程/MCP 工具，不能把接口存在等同于功能已上线。
+- **适配边界**：模型路由由 DSH 管理，移动端通过 ACP 公布的配置选项切换；本次新增 ACP 会话调度和本机工作区文件/受限命令/Git 基础服务，但没有直接模型 API、真实 MCP server/stdio 工具桥、浏览器自动化或 PRoot 内完整 Shell。不能把接口存在等同于功能已上线。
 
 ### 本次新增的 Agent 内核验收点
 
@@ -122,13 +122,16 @@ DSH Go 的公开实现可用于理解本机 PRoot/Ubuntu/Node 生命周期和本
 - 已加入 `SecureZipExtractor`：仅解压到全新 staging 目录，拒绝路径穿越、绝对路径、重复条目和覆盖，并限制条目数及累计解压字节数；失败清理 staging。不会信任 ZIP 权限位。
 - 已加入 `LocalRuntimeActivation`：使用同一文件系统内的原子目录移动和原子版本指针，保留上一版本并支持回滚；只激活 staging 下经校验的目录。
 - 当前仍没有可信、可复现并可合法分发的 arm64-v8a rootfs + PRoot + Node.js + DSH runtime bundle，也没有正式签名公钥；因此还不能真正安装或启动本机 DSH。
-- `LocalRuntimeProcessHost` 继续负责签名清单白名单进程的安全启动；新增 `RuntimeLifecycleSupervisor` 管理存活探测、有限次数指数退避重启、显式停止和失败终态。
+- `LocalRuntimeProcessHost` 继续负责签名清单白名单进程的安全启动；新增 `RuntimeLifecycleSupervisor` 管理存活探测、有限次数指数退避重启、显式停止和失败终态。进程输出按 UTF-8 收集。
 - 新增 API 26+ `LocalRuntimeService` 前台服务，以 Android 14 special-use FGS 类型显示运行通知并持有进程生命周期。它只接受应用内注册的进程工厂，不从 Intent 接收命令或可执行路径；尚未完成真机后台策略与 Play 政策验收。
-- 新增 `LocalRuntimeAcpLauncher` 和 `AcpStdioClient`：仅允许签名清单白名单可执行文件，stdin/stdout 使用 NDJSON JSON-RPC，stderr 独立收集；支持 ACP v1 initialize、session/new/list/resume/close、session/prompt、session/cancel、配置选项、session/update 和一次性权限请求。ACP 请求帧限制为 1 MiB，进程异常退出会失败关闭并清理子进程。
-- ACP 会话协议依据 DeepSeek Harness 上游 `@deepseek-ai/dsh-acp` 当前自动化协议实现。该协议不提供终端、客户端文件系统、Git diff、交互式审批 UI 或计划卡片；这些功能不能通过虚构 ACP 方法实现，必须由单独的本机工作区工具/MCP 层提供。
-- 新增 `AcpModelAdapter`，从 DSH 的真实 `configOptions` 读取模型和 reasoning_effort 选项，并通过 `session/set_config_option` 更新；没有硬编码模型厂商、API 地址或模型 ID。
-- 新增 `AcpAgentScheduler`：按依赖 DAG 调度多个独立 ACP 会话，传递已完成依赖的结果，支持有限重试和取消；步骤 ACP session ID 与任务状态保存在 SQLite，以便应用/进程重启后尝试恢复未完成步骤。恢复时仍需 DSH 进程和持久化会话可用。
-- 新增原生工作台入口、ACP 聊天流和一次性权限确认弹窗。聊天只有在受验证的本机 DSH 进程和 ACP 会话可用时才可用；审批界面默认拒绝，批准仅对当前调用生效。
-- 原生终端、工作区文件浏览/编辑和 Git 状态/diff/提交仍未完成。当前界面明确标记这些模块尚未接入，不展示模拟结果；它们需要单独的受限工具执行器、文件权限模型和 Git 工作区适配器。
+- 新增 `LocalRuntimeAcpLauncher` 和 `AcpStdioClient`：仅允许签名清单白名单可执行文件，stdin/stdout 使用 NDJSON JSON-RPC，stderr 独立收集；支持 ACP v1 initialize、session/new/list/resume/close、session/prompt、session/cancel、set_config_option、session/update 和一次性权限请求。ACP 请求帧限制为 1 MiB，异常退出会清理子进程。
+- ACP 会话协议依据 DeepSeek Harness 上游 `@deepseek-ai/dsh-acp` 自动化协议实现。它不提供终端、客户端文件系统、Git diff 或面向人的 UI；这些功能由独立本机工作区服务实现，不虚构 ACP 方法。
+- 新增 `AcpModelAdapter`，按 DSH 实际 `configOptions` 的 provider 分组和 `currentValue` 解析模型/推理选项，并通过 `session/set_config_option` 更新；没有硬编码模型厂商、API 地址或模型 ID。
+- 新增 `AcpAgentScheduler`：按依赖 DAG 调度多个独立 ACP 会话，传递已完成依赖结果，支持有限重试和取消；步骤 ACP session ID 与任务状态保存在 SQLite，应用/进程重启后可尝试恢复。恢复依赖 DSH 进程和持久化会话仍然可用。
+- 新增原生工作台入口、ACP 聊天流、模型配置选择、任务历史/步骤查看，以及一次性权限确认弹窗。审批默认拒绝，批准仅对当前调用生效。
+- 新增 `WorkspaceFileService` 和原生文件页：工作区内目录浏览、文本读取、编辑/新建、1 MiB 限制、SHA-256 乐观并发检查、原子写入；拒绝路径穿越和符号链接。
+- 新增 `WorkspaceCommandExecutor` 和原生受限终端页：只直接启动签名清单白名单可执行文件，不调用 Shell，拒绝管道/重定向/命令链，单次执行需确认并限制超时和输出大小。它目前不是 PRoot 内 Linux 交互式终端；guest rootfs 映射和命令桥仍待实现。
+- 新增 `WorkspaceGitService` 和原生 Git 页：状态、diff、暂存和 commit；暂存/提交需单次确认。实际可用性依赖签名运行时清单提供设备可执行的 git 命令或后续 PRoot guest 命令适配，尚未在真实 runtime bundle 上验证。
+- 原生工作台各页在运行时或工具缺失时明确显示不可用状态，不展示模拟结果。MCP server/工具桥、浏览器自动化、远程/本机统一路由和后台任务通知仍未完成。
 - `LocalRuntimeAcpLauncher` 目前是经签名可执行文件校验的 stdio 启动接缝；真实 PRoot rootfs 映射、Node/DSH 启动参数、正式 bundle 和端到端健康检查仍未完成。不能把 ACP 客户端代码存在等同于本机 DSH 已可运行。
-- 本轮新增代码尚未获得与最新 PR head SHA 对应的 CI 结果；先前 workflow run `50295864456` 的 Standard job 成功，但 Tailscale job 最终被取消，不能据此宣称本轮代码通过完整构建。- 已加入 `LocalRuntimeProcessHost` 的受限进程启动基础：只执行签名清单白名单中的可执行文件，使用参数数组而非 shell 字符串，设置独立 HOME/TMPDIR，收集 stdout/stderr，并等待指定 loopback TCP 端口可连接后报告启动成功；停止时先发出正常终止信号，再在宽限期后强制结束。该类目前没有接入真实 DSH 启动参数，也没有 Android 前台服务、崩溃恢复或持久化；端口探测不能证明子进程没有同时监听局域网地址，因此在上游服务端绑定策略得到确认前，不应将其暴露给不可信网络。\n- 尚未实现 Android 前台服务进程托管、PRoot/Node/DSH 的真实启动参数与端到端健康检查、真实 ACP/MCP subprocess transport 和 DSH session API。\n- Agent 内核目前没有接入真实模型规划器、MCP server、shell/browser/workspace 执行器或任务持久化；尚不能对用户承诺“自主开发 Agent”已可用。\n- 原生会话/终端/文件/Git/审批 UI 与本机/远程统一路由界面仍未完成。上述内容仍是后续阶段，不可标记为已完成。
+- 本轮新增代码尚未获得与最新 PR head SHA 对应的 CI 结果；先前 workflow run `50295864456` 的 Standard job 成功，但 Tailscale job 最终被取消，不能据此宣称本轮代码通过完整构建。
