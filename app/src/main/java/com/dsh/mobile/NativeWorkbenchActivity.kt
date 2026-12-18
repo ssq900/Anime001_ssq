@@ -1054,5 +1054,6 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         private const val COLOR_PANEL = 0xff151e30.toInt()
         private const val COLOR_TEXT = 0xfff3f6ff.toInt()
         private const val COLOR_MUTED = 0xff9aa8bd.toInt()
+        private const val COLOR_ACCENT = 0xff3978f6.toInt()
     }
 }
