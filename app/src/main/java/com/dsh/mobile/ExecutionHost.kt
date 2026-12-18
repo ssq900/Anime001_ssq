@@ -14,7 +14,9 @@ sealed class ExecutionHost {
         override val displayName: String = "This device",
         val runtimeVersion: String,
         val abi: String
-    ) : ExecutionHost()
+    ) : ExecutionHost() {
+        init { require(runtimeVersion.isNotBlank() && abi.isNotBlank()) }
+    }
 
     data class Remote(
         override val id: String,
