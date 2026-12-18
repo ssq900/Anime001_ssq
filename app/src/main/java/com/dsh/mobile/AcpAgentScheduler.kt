@@ -274,7 +274,11 @@ class AcpAgentScheduler(
                 if (update.optString("sessionUpdate") == "agent_message_chunk") {
                     val content = update.optJSONObject("content")
                     if (content?.optString("type") == "text") {
-                        synchronized(output) { output.append(content.optString("text")) }
+                        synchronized(output) {
+                            val chunk = content.optString("text")
+                            val remaining = MAX_STEP_OUTPUT_CHARS - output.length
+                            if (remaining > 0) output.append(chunk.take(remaining))
+                        }
                     }
                 }
             }
@@ -307,7 +311,11 @@ class AcpAgentScheduler(
             }
             val response = client.prompt(session.id, prompt)
             check(response.optString("stopReason") != "cancelled") { "DSH cancelled the agent step" }
-            val result = synchronized(output) { output.toString().trim() }
+            val result = synchronized(output) {
+                output.toString().trim().let { value ->
+                    if (output.length >= MAX_STEP_OUTPUT_CHARS) value + "\\n\\n[Output truncated at $MAX_STEP_OUTPUT_CHARS characters.]" else value
+                }
+            }
             check(result.isNotEmpty()) { "DSH ACP completed without an assistant message" }
             return result
         } finally {
@@ -332,5 +340,6 @@ class AcpAgentScheduler(
         )
         const val DEFAULT_MAX_PARALLEL_STEPS = 3
         const val MAX_PARALLEL_STEPS = 8
+        const val MAX_STEP_OUTPUT_CHARS = 64 * 1024
     }
 }

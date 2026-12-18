@@ -14,12 +14,14 @@ fun interface TaskKeyProvider {
 class TaskPayloadCipher(private val keyProvider: TaskKeyProvider) {
     fun encrypt(taskId: String, plaintext: String): ByteArray {
         require(taskId.isNotBlank() && taskId.length <= MAX_TASK_ID_LENGTH)
+        val plaintextBytes = plaintext.toByteArray(StandardCharsets.UTF_8)
+        require(plaintextBytes.size <= MAX_PAYLOAD_BYTES) { "Task payload exceeds the 1 MiB limit" }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, keyProvider.getOrCreateKey())
         cipher.updateAAD(taskId.toByteArray(StandardCharsets.UTF_8))
         val iv = cipher.iv
         require(iv.size == GCM_IV_LENGTH) { "Unexpected AES-GCM IV length" }
-        val encrypted = cipher.doFinal(plaintext.toByteArray(StandardCharsets.UTF_8))
+        val encrypted = cipher.doFinal(plaintextBytes)
         return ByteBuffer.allocate(2 + iv.size + encrypted.size)
             .put(FORMAT_VERSION.toByte())
             .put(iv.size.toByte())
@@ -30,6 +32,7 @@ class TaskPayloadCipher(private val keyProvider: TaskKeyProvider) {
 
     fun decrypt(taskId: String, envelope: ByteArray): String {
         require(taskId.isNotBlank() && taskId.length <= MAX_TASK_ID_LENGTH)
+        require(envelope.size <= MAX_ENVELOPE_BYTES) { "Encrypted task payload exceeds the 1 MiB limit" }
         require(envelope.size >= 2 + GCM_IV_LENGTH + GCM_TAG_LENGTH_BYTES) {
             "Encrypted task payload is truncated"
         }
@@ -58,6 +61,8 @@ class TaskPayloadCipher(private val keyProvider: TaskKeyProvider) {
         private const val GCM_TAG_LENGTH_BITS = 128
         private const val GCM_TAG_LENGTH_BYTES = GCM_TAG_LENGTH_BITS / 8
         private const val MAX_TASK_ID_LENGTH = 256
+        private const val MAX_PAYLOAD_BYTES = 1024 * 1024
+        private const val MAX_ENVELOPE_BYTES = MAX_PAYLOAD_BYTES + 64
     }
 }
 

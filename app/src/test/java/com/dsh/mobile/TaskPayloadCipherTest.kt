@@ -30,6 +30,12 @@ class TaskPayloadCipherTest {
     }
 
     @Test
+    fun rejectsPayloadsLargerThanOneMiB() {
+        val oversized = "x".repeat(1024 * 1024 + 1)
+        assertTrue(runCatching { cipher.encrypt("task-large", oversized) }.isFailure)
+    }
+
+    @Test
     fun rejectsPayloadTamperingAndTaskIdSwapping() {
         val encrypted = cipher.encrypt("task-a", "sensitive task")
         val modified = encrypted.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }

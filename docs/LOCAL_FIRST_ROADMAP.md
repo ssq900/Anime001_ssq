@@ -169,3 +169,11 @@ AcpAgentScheduler 已从单步骤串行调度升级为有界并行 DAG 调度：
 - 任务 ID、状态、创建/更新时间仍保留为可查询元数据；这不是 SQLCipher 整库加密。
 - AndroidManifest 已关闭应用自动备份，避免恢复数据库却缺少对应 Keystore 密钥。
 - 新增单元测试覆盖加解密、随机 IV、篡改检测和任务 ID 绑定；SQLite 开启 secure_delete 以减少旧明文残留。
+
+
+## 2026-12-18 后续可靠性加固：有界任务数据
+
+- ACP 单步骤输出设置 64 KiB 字符上限；超过上限时保留前段内容并附加截断提示，避免长会话无限增长内存及 SQLite 任务正文。
+- 任务 AES-GCM 编解码设置 1 MiB 明文上限和对应密文封套上限；超限输入在加密/解密入口直接拒绝。
+- 这些限制是资源保护措施，不代表 ACP 对端或 Android 进程具有完整资源隔离；真实 runtime 仍需单独限制 CPU、磁盘、网络和子进程。
+- 最新合并提交 `8c4b81558c97a1a3e9e2aad2db8e7ebd120a81b1` 的 Standard API 24+ 与 Tailscale API 26+ CI job 均已成功；Tailscale job 已从固定上游源码构建官方 AAR，并完成 Tailscale flavor APK 构建与产物上传。
