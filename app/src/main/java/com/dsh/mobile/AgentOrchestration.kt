@@ -14,7 +14,11 @@ data class AgentStep(val id: String = UUID.randomUUID().toString(), val role: Ag
 data class AgentTask(val id: String = UUID.randomUUID().toString(), val goal: String, val status: AgentTaskStatus = AgentTaskStatus.DRAFT, val steps: List<AgentStep> = emptyList(), val createdAtEpochMillis: Long = System.currentTimeMillis(), val updatedAtEpochMillis: Long = createdAtEpochMillis) { init { require(goal.isNotBlank()) } }
 
 data class ToolDescriptor(val name: String, val description: String, val risk: ToolRisk, val requiredApproval: Boolean = risk != ToolRisk.READ_ONLY) {
-    init { require(name.matches(Regex("^[a-z][a-z0-9_.-]{1,63}$"))); require(description.isNotBlank()) }
+    init {
+        require(name.matches(Regex("^[a-z][a-z0-9_.-]{1,63}$")))
+        require(description.isNotBlank())
+        require(requiredApproval || risk == ToolRisk.READ_ONLY) { "Only read-only tools may bypass approval" }
+    }
 }
 
 data class ToolInvocation(val id: String = UUID.randomUUID().toString(), val taskId: String, val stepId: String, val toolName: String, val arguments: Map<String, String> = emptyMap(), val createdAtEpochMillis: Long = System.currentTimeMillis()) {
