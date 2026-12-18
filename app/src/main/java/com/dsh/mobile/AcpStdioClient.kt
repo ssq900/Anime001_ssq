@@ -25,7 +25,7 @@ class AcpStdioClient(
     private val onPermissionRequest: (JSONObject) -> String = { "reject-once" },
     private val onStderr: (String) -> Unit = {},
     private val onClosed: (Int?) -> Unit = {}
-) : AutoCloseable {
+) : ManagedRuntimeProcess {
     data class Session(val id: String, val configOptions: JSONArray)
 
     private val ids = AtomicLong(1)
@@ -33,7 +33,7 @@ class AcpStdioClient(
     private val writeLock = Any()
     private val output = BufferedOutputStream(process.outputStream)
     @Volatile private var closed = false
-    @Volatile private var terminalFailure: Throwable? = null
+    @Volatile private var terminalFailure: Throwable? = null\n\n    override val isAlive: Boolean get() = !closed && process.isAlive
 
     private val stdoutThread = Thread({ readProtocol(process.inputStream) }, "dsh-acp-stdout").apply {
         isDaemon = true
