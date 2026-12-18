@@ -101,5 +101,8 @@ DSH Go 的公开实现可用于理解本机 PRoot/Ubuntu/Node 生命周期和本
 
 - 已加入 `SecureZipExtractor`：仅解压到全新 staging 目录，拒绝绝对路径、盘符路径、反斜杠、`.`/`..` 路径段、重复条目和覆盖；限制 ZIP 条目数及累计解压字节数；任何失败都会清理 staging。
 - 解压器不信任 ZIP 权限位，不会从归档恢复可执行权限。安装流程必须在完整性验证后调用，并在布局校验后由单独的事务激活器发布。
-- 当前仍没有可信、可复现并可合法分发的 arm64-v8a rootfs + PRoot + Node.js + DSH runtime bundle；因此不能安全地把下载 URL、SHA-256 或“安装成功”状态写成占位值。
-- 尚未实现 Android 前台服务进程托管、运行时下载/签名清单、原子版本切换/回滚、真实 ACP subprocess transport 和 DSH session API。上述内容仍是后续阶段，不可标记为已完成。
+- 已加入 `LocalRuntimeManifest`：先用发布公钥验证 ECDSA-SHA256 detached signature，再解析并约束 ABI、版本、HTTPS 下载地址、ZIP 文件名、压缩/解压体积、SHA-256 和可执行文件白名单。仓库尚未配置正式发布公钥和签名发布流程，不能用测试密钥发布。
+- 已加入 `LocalRuntimeBundleVerifier`：按签名清单核对压缩包字节数与 SHA-256；已加入 `LocalRuntimePermissions`，只为签名清单明确列出的文件设置应用所有者可执行权限。
+- 已加入 `SecureZipExtractor`：仅解压到全新 staging 目录，拒绝路径穿越、绝对路径、重复条目和覆盖，并限制条目数及累计解压字节数；失败清理 staging。
+- 当前仍没有可信、可复现并可合法分发的 arm64-v8a rootfs + PRoot + Node.js + DSH runtime bundle，因此还没有真实下载、解压、安装激活或可运行引擎。
+- 尚未实现 Android 前台服务进程托管、原子版本切换/回滚、真实 ACP subprocess transport 和 DSH session API。上述内容仍是后续阶段，不可标记为已完成。
