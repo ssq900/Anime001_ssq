@@ -125,7 +125,7 @@ data class OfficialDshRuntimeManifest(
             }
             val keyId = signing.getString("keyId")
             val expectedKeyId = MessageDigest.getInstance("SHA-256")
-                .digest(rawPublicKey).take(8).joinToString("") { "%02x".format(it) }
+                .digest(rawPublicKey).take(8).joinToString("") { "%02x".format(it.toInt() and 0xff) }
             require(keyId == expectedKeyId) { "Runtime signing key id mismatch" }
             require(signing.getString("signatureFile") == "manifest.json.sig") {
                 "Unexpected runtime signature filename"
@@ -280,7 +280,7 @@ data class OfficialDshRuntimeManifest(
                 val path = array.getString(i)
                 require(path.startsWith("/") && !path.contains('\\') &&
                     !path.contains('\u0000') &&
-                    path.split('/').drop(1).none { it == "." || it == ".." }) {
+                    (path == "/" || !path.contains("//")) && path.split('/').drop(1).none { it == "." || it == ".." || it.isEmpty() }) {
                     "Unsafe guest path in runtime manifest"
                 }
                 require(result.addUnique(path)) { "Duplicate guest path" }
