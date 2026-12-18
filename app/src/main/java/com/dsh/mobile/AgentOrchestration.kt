@@ -17,7 +17,12 @@ data class ToolDescriptor(val name: String, val description: String, val risk: T
     init { require(name.matches(Regex("^[a-z][a-z0-9_.-]{1,63}$"))); require(description.isNotBlank()) }
 }
 
-data class ToolInvocation(val id: String = UUID.randomUUID().toString(), val taskId: String, val stepId: String, val toolName: String, val arguments: Map<String, String> = emptyMap())
+data class ToolInvocation(val id: String = UUID.randomUUID().toString(), val taskId: String, val stepId: String, val toolName: String, val arguments: Map<String, String> = emptyMap(), val createdAtEpochMillis: Long = System.currentTimeMillis()) {
+    init {
+        require(taskId.isNotBlank() && stepId.isNotBlank() && toolName.isNotBlank())
+        require(arguments.size <= 64 && arguments.all { it.key.length in 1..128 && it.value.length <= 8192 })
+    }
+}
 enum class ApprovalDecision { APPROVE_ONCE, REJECT }
 data class PendingToolApproval(val invocation: ToolInvocation, val descriptor: ToolDescriptor, val reason: String)
 
@@ -52,6 +57,9 @@ class AgentToolBroker {
 
     @Synchronized fun decide(invocationId: String, decision: ApprovalDecision): ToolExecutionResult {
         val approval = pending.remove(invocationId) ?: return ToolExecutionResult.Rejected("Approval is missing, expired, or already consumed")
+        if (System.currentTimeMillis() - approval.invocation.createdAtEpochMillis !in 0..APPROVAL_TTL_MILLIS) {
+            return ToolExecutionResult.Rejected("Approval expired")
+        }
         if (decision == ApprovalDecision.REJECT) return ToolExecutionResult.Rejected("User rejected the action")
         val tool = tools[approval.invocation.toolName] ?: return ToolExecutionResult.Rejected("Tool was unregistered")
         return execute(tool, approval.invocation)
@@ -66,7 +74,7 @@ class AgentToolBroker {
 /** Deterministic task-state reducer shared by UI, persistence and model adapters. */
 object AgentTaskReducer {
     fun plan(task: AgentTask, steps: List<AgentStep>): AgentTask {
-        require(task.status == AgentTaskStatus.DRAFT); require(steps.isNotEmpty())
+        require(task.status == AgentTaskStatus.DRAFT); require(steps.isNotEmpty() && steps.size <= 64)
         val ids = steps.map { it.id }.toSet(); require(ids.size == steps.size) { "Duplicate step IDs" }
         steps.forEach { step -> require(step.dependencies.all { it in ids && it != step.id }) { "Unknown/self dependency" } }
         require(isAcyclic(steps)) { "Agent plan contains a dependency cycle" }
