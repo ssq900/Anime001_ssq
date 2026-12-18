@@ -45,7 +45,7 @@ class WorkspaceFileService(workspace: File) {
     }
 
     /** expectedSha256 prevents overwriting a file changed since it was opened. */
-    fun write(relativePath: String, text: String, expectedSha256: String? = null) {
+    fun write(relativePath: String, text: String, expectedSha256: String? = null, createOnly: Boolean = false) {
         val destination = resolve(relativePath, allowMissingLeaf = true)
         val parent = destination.parentFile?.canonicalFile
             ?: throw IllegalArgumentException("Invalid destination")
@@ -53,12 +53,12 @@ class WorkspaceFileService(workspace: File) {
             "Destination directory is outside the workspace or not writable"
         }
         if (destination.exists()) {
+            require(!createOnly) { "A file with this name already exists" }
             require(destination.isFile && destination.canWrite()) { "Destination is not a writable file" }
             require(isInsideWorkspace(destination)) { "Destination escapes the workspace" }
-            if (expectedSha256 != null) {
-                require(sha256(destination) == expectedSha256) {
-                    "File changed since it was opened; reload before saving"
-                }
+            require(expectedSha256 != null) { "File version is unavailable; reload before saving" }
+            require(sha256(destination) == expectedSha256) {
+                "File changed since it was opened; reload before saving"
             }
         } else {
             require(expectedSha256 == null) { "File was removed since it was opened" }
