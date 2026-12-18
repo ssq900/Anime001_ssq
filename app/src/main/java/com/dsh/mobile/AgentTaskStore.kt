@@ -130,6 +130,7 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
             .put("status", task.status.name)
             .put("createdAtEpochMillis", task.createdAtEpochMillis)
             .put("updatedAtEpochMillis", task.updatedAtEpochMillis)
+            .put("workspacePath", task.workspacePath ?: JSONObject.NULL)
             .put("steps", steps)
     }
 
@@ -163,7 +164,8 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
             status = AgentTaskStatus.valueOf(json.getString("status")),
             steps = steps,
             createdAtEpochMillis = json.getLong("createdAtEpochMillis"),
-            updatedAtEpochMillis = json.getLong("updatedAtEpochMillis")
+            updatedAtEpochMillis = json.getLong("updatedAtEpochMillis"),
+            workspacePath = json.opt("workspacePath").takeUnless { it == null || it == JSONObject.NULL } as? String
         )
     }
 
