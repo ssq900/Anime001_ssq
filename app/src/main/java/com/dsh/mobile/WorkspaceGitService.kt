@@ -28,4 +28,6 @@ class WorkspaceGitService(private val commands: WorkspaceCommandExecutor) {
     }
 
     fun currentBranch(): WorkspaceCommandResult = commands.execute("git branch --show-current")
+
+    fun recentCommits(): WorkspaceCommandResult = commands.execute("git log -5 --oneline --decorate")
 }
