@@ -71,7 +71,9 @@ class AcpStdioClient(
 
     fun createSession(absoluteWorkspace: String, timeout: Long = DEFAULT_REQUEST_TIMEOUT_SECONDS): Session {
         require(absoluteWorkspace.startsWith("/")) { "ACP workspace must be an absolute path" }
-        val result = request("session/new", JSONObject().put("cwd", absoluteWorkspace), timeout)
+        val result = request("session/new", JSONObject()
+            .put("cwd", absoluteWorkspace)
+            .put("mcpServers", JSONArray()), timeout)
         val sessionId = result.optString("sessionId")
         require(sessionId.isNotBlank()) { "DSH ACP returned an empty session id" }
         return Session(sessionId, result.optJSONArray("configOptions") ?: JSONArray())
@@ -85,7 +87,8 @@ class AcpStdioClient(
         require(sessionId.isNotBlank() && absoluteWorkspace.startsWith("/"))
         val result = request("session/resume", JSONObject()
             .put("sessionId", sessionId)
-            .put("cwd", absoluteWorkspace), timeout)
+            .put("cwd", absoluteWorkspace)
+            .put("mcpServers", JSONArray()), timeout)
         return Session(sessionId, result.optJSONArray("configOptions") ?: JSONArray())
     }
 
@@ -121,7 +124,10 @@ class AcpStdioClient(
     }
 
     fun setConfigOption(sessionId: String, configId: String, value: String): JSONObject {
-        require(sessionId.isNotBlank() && configId.isNotBlank() && value.isNotBlank())
+        require(sessionId.isNotBlank() && configId.isNotBlank())
+        require(value.isNotEmpty() || configId == "reasoning_effort") {
+            "Only reasoning_effort may use the empty provider-default value"
+        }
         return request("session/set_config_option", JSONObject()
             .put("sessionId", sessionId)
             .put("configId", configId)
