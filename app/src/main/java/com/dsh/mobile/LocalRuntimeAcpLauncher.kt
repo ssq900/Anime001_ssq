@@ -25,12 +25,11 @@ class LocalRuntimeAcpLauncher(
         check(android.os.Build.VERSION.SDK_INT >= 26) {
             "Local DSH runtime requires Android 8.0 or newer"
         }
-        val executable = LocalRuntimeProcessHost.validateLaunch(
+        val executable = LocalRuntimeProcessHost.validateExecutable(
             runtimeRoot = runtimeRoot,
             manifest = manifest,
             executableRelativePath = executableRelativePath,
-            arguments = arguments,
-            port = ACP_VALIDATION_PORT
+            arguments = arguments
         )
         val canonicalWorkspace = workspace.canonicalFile
         require(canonicalWorkspace.isDirectory && canonicalWorkspace.canRead()) {
@@ -78,8 +77,4 @@ class LocalRuntimeAcpLauncher(
         }
     }
 
-    companion object {
-        // validateLaunch shares the existing port argument contract; stdio does not bind it.
-        private const val ACP_VALIDATION_PORT = 49_152
-    }
 }
