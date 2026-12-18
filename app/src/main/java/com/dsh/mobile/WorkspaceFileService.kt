@@ -49,7 +49,7 @@ class WorkspaceFileService(workspace: File) {
         val destination = resolve(relativePath, allowMissingLeaf = true)
         val parent = destination.parentFile?.canonicalFile
             ?: throw IllegalArgumentException("Invalid destination")
-        require(parent.isDirectory && parent.canWrite() && isInsideWorkspace(parent)) {
+        require(parent.isDirectory && parent.canWrite() && isInsideWorkspace(parent, allowRoot = true)) {
             "Destination directory is outside the workspace or not writable"
         }
         if (destination.exists()) {
