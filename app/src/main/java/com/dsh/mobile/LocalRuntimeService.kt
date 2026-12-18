@@ -130,4 +130,6 @@ object RuntimeServiceRegistry {
     @Volatile var processFactory: (() -> ManagedRuntimeProcess)? = null
     @Volatile var activeClient: AcpStdioClient? = null
     @Volatile var activeWorkspace: java.io.File? = null
+    @Volatile var activeRuntimeRoot: java.io.File? = null
+    @Volatile var activeManifest: LocalRuntimeManifest? = null
 }
