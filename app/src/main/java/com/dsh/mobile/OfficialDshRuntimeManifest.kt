@@ -140,7 +140,8 @@ data class OfficialDshRuntimeManifest(
             }
 
             val minAppVersion = root.getString("minAppVersion")
-            require(VERSION.matches(minAppVersion) && VERSION.matches(appVersion)) {
+            require(minAppVersion.length <= 64 && appVersion.length <= 64 &&
+                VERSION.matches(minAppVersion) && VERSION.matches(appVersion)) {
                 "Invalid application version in runtime manifest"
             }
             require(compareVersion(appVersion, minAppVersion) >= 0) {
@@ -278,9 +279,11 @@ data class OfficialDshRuntimeManifest(
             val result = ArrayList<String>(array.length())
             for (i in 0 until array.length()) {
                 val path = array.getString(i)
-                require(path.startsWith("/") && !path.contains('\\') &&
-                    !path.contains('\u0000') &&
-                    (path == "/" || !path.contains("//")) && path.split('/').drop(1).none { it == "." || it == ".." || it.isEmpty() }) {
+                val safePath = path == "/" || (
+                    path.startsWith("/") && !path.endsWith("/") && !path.contains("//") &&
+                        path.substring(1).split('/').all { it.isNotEmpty() && it != "." && it != ".." }
+                    )
+                require(safePath && !path.contains('\\') && !path.contains('\u0000')) {
                     "Unsafe guest path in runtime manifest"
                 }
                 require(result.addUnique(path)) { "Duplicate guest path" }
