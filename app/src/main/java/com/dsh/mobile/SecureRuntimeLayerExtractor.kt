@@ -131,7 +131,7 @@ class SecureRuntimeLayerExtractor {
         return Result(staging, entryCount, unpackedBytes)
     }
 
-    private fun validateArchivePath(raw: String, directory: Boolean): String {
+    internal fun validateArchivePath(raw: String, directory: Boolean): String {
         val normalized = if (directory && raw.endsWith("/")) raw.dropLast(1) else raw
         if (normalized.isEmpty() || normalized.startsWith("/") || normalized.startsWith("./") ||
             normalized.contains('\\') || normalized.contains('\u0000') || normalized.endsWith("/")) {
@@ -144,7 +144,7 @@ class SecureRuntimeLayerExtractor {
         return parts.joinToString(File.separator)
     }
 
-    private fun validateSymlinkTarget(linkPath: String, rawTarget: String) {
+    internal fun validateSymlinkTarget(linkPath: String, rawTarget: String) {
         if (rawTarget.isEmpty() || rawTarget.contains('\u0000') || rawTarget.contains('\\')) {
             throw IOException("Invalid runtime symlink target")
         }
