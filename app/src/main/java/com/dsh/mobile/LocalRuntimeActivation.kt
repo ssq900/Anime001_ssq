@@ -7,11 +7,13 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /**
- * Publishes a fully verified runtime by atomically replacing a small version pointer.
+ * Publishes a fully verified runtime by atomically replacing one version-state pointer.
  * Version directories are immutable and retained so the previous runtime can be restored.
  */
 @TargetApi(26)
 object LocalRuntimeActivation {
+    private data class RuntimePointer(val active: String?, val previous: String?)
+
     @JvmStatic
     fun activate(runtimeRoot: File, stagingDirectory: File, manifest: LocalRuntimeManifest): File {
         require(runtimeRoot.isDirectory || runtimeRoot.mkdirs()) { "Runtime root is unavailable" }
@@ -31,19 +33,19 @@ object LocalRuntimeActivation {
         val versions = File(root, "versions")
         require(versions.isDirectory || versions.mkdirs()) { "Cannot create runtime versions directory" }
         val versionName = manifest.runtimeVersion + "-" + manifest.abi
-        require(versionName.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"))) {
-            "Invalid runtime version directory"
-        }
+        require(isValidVersionName(versionName)) { "Invalid runtime version directory" }
         val destination = File(versions, versionName)
         require(!destination.exists()) { "This runtime version is already installed" }
 
         Files.move(staging.toPath(), destination.toPath(), ATOMIC_MOVE)
         try {
-            val activePointer = File(root, ACTIVE_POINTER)
-            val previousPointer = File(root, PREVIOUS_POINTER)
-            val current = readPointer(activePointer)
-            if (current != null) writePointer(previousPointer, current)
-            writePointer(activePointer, versionName)
+            val pointerFile = File(root, POINTER_FILE)
+            val current = readPointer(pointerFile)
+            writePointer(
+                pointerFile,
+                active = versionName,
+                previous = current.active ?: current.previous
+            )
             return destination
         } catch (failure: Exception) {
             destination.deleteRecursively()
@@ -54,50 +56,50 @@ object LocalRuntimeActivation {
     @JvmStatic
     fun rollback(runtimeRoot: File): File {
         val root = runtimeRoot.canonicalFile
-        val activePointer = File(root, ACTIVE_POINTER)
-        val previousPointer = File(root, PREVIOUS_POINTER)
-        val previous = readPointer(previousPointer)
-            ?: throw IllegalStateException("No previous runtime is available")
+        val pointerFile = File(root, POINTER_FILE)
+        val state = readPointer(pointerFile)
+        val previous = state.previous ?: throw IllegalStateException("No previous runtime is available")
         val versions = File(root, "versions").canonicalFile
         val destination = File(versions, previous).canonicalFile
         require(destination.path.startsWith(versions.path + File.separator)) {
             "Previous runtime pointer is invalid"
         }
         require(destination.isDirectory) { "Previous runtime directory is missing" }
-
-        val current = readPointer(activePointer)
-        writePointer(previousPointer, current ?: previous)
-        writePointer(activePointer, previous)
+        writePointer(pointerFile, active = previous, previous = state.active)
         return destination
     }
 
     @JvmStatic
     fun activeRuntime(runtimeRoot: File): File? {
         val root = runtimeRoot.canonicalFile
-        val version = readPointer(File(root, ACTIVE_POINTER)) ?: return null
+        val version = readPointer(File(root, POINTER_FILE)).active ?: return null
         val versions = File(root, "versions").canonicalFile
         val active = File(versions, version).canonicalFile
         require(active.path.startsWith(versions.path + File.separator)) { "Active runtime pointer is invalid" }
         return active.takeIf { it.isDirectory }
     }
 
-    private fun readPointer(pointer: File): String? {
-        if (!pointer.isFile) return null
-        val value = pointer.readText(Charsets.UTF_8).trim()
-        if (value.isEmpty()) return null
-        require(value.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"))) {
-            "Runtime version pointer is invalid"
-        }
-        return value
+    private fun readPointer(file: File): RuntimePointer {
+        if (!file.isFile) return RuntimePointer(null, null)
+        val lines = file.readLines(Charsets.UTF_8)
+        require(lines.size == 2) { "Runtime state pointer is malformed" }
+        val active = lines[0].takeIf { it.isNotBlank() }
+        val previous = lines[1].takeIf { it.isNotBlank() }
+        require(active == null || isValidVersionName(active)) { "Active runtime pointer is invalid" }
+        require(previous == null || isValidVersionName(previous)) { "Previous runtime pointer is invalid" }
+        return RuntimePointer(active, previous)
     }
 
-    private fun writePointer(pointer: File, value: String) {
-        require(value.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")))
-        val temporary = File(pointer.parentFile, pointer.name + ".tmp")
-        temporary.writeText(value, Charsets.UTF_8)
-        Files.move(temporary.toPath(), pointer.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+    private fun writePointer(file: File, active: String, previous: String?) {
+        require(isValidVersionName(active))
+        require(previous == null || isValidVersionName(previous))
+        val temporary = File(file.parentFile, file.name + ".tmp")
+        temporary.writeText(active + "\n" + (previous ?: "") + "\n", Charsets.UTF_8)
+        Files.move(temporary.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
     }
 
-    private const val ACTIVE_POINTER = "active-runtime"
-    private const val PREVIOUS_POINTER = "previous-runtime"
+    private fun isValidVersionName(value: String): Boolean =
+        value.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"))
+
+    private const val POINTER_FILE = "runtime-state"
 }
