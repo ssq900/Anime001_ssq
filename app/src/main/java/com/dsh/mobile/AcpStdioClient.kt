@@ -282,6 +282,7 @@ class AcpStdioClient(
         val wasClosed = closed
         closed = true
         runCatching { output.close() }
+        permissionExecutor.shutdownNow()
         if (process.isAlive) {
             process.destroy()
             if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
