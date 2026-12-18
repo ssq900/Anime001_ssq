@@ -2,6 +2,7 @@ package com.dsh.mobile
 
 import android.annotation.TargetApi
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
@@ -94,8 +95,16 @@ object LocalRuntimeActivation {
         require(isValidVersionName(active))
         require(previous == null || isValidVersionName(previous))
         val temporary = File(file.parentFile, file.name + ".tmp")
-        temporary.writeText(active + "\n" + (previous ?: "") + "\n", Charsets.UTF_8)
-        Files.move(temporary.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        FileOutputStream(temporary, false).use { output ->
+            output.write((active + "\n" + (previous ?: "") + "\n").toByteArray(Charsets.UTF_8))
+            output.fd.sync()
+        }
+        try {
+            Files.move(temporary.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        } catch (failure: Exception) {
+            temporary.delete()
+            throw failure
+        }
     }
 
     private fun isValidVersionName(value: String): Boolean =
