@@ -11,11 +11,15 @@ fun interface TaskKeyProvider {
 }
 
 /** AES-GCM envelope for task content. Task ID is authenticated as additional data. */
-class TaskPayloadCipher(private val keyProvider: TaskKeyProvider) {
+class TaskPayloadCipher(
+    private val keyProvider: TaskKeyProvider,
+    private val maxPayloadBytes: Int = AgentResourceLimits.DEFAULT_MAX_TASK_PAYLOAD_BYTES
+) {
+    init { require(maxPayloadBytes in AgentResourceLimits.MIN_TASK_PAYLOAD_BYTES..AgentResourceLimits.MAX_TASK_PAYLOAD_BYTES) }
     fun encrypt(taskId: String, plaintext: String): ByteArray {
         require(taskId.isNotBlank() && taskId.length <= MAX_TASK_ID_LENGTH)
         val plaintextBytes = plaintext.toByteArray(StandardCharsets.UTF_8)
-        require(plaintextBytes.size <= MAX_PAYLOAD_BYTES) { "Task payload exceeds the 1 MiB limit" }
+        require(plaintextBytes.size <= maxPayloadBytes) { "Task payload exceeds the configured $maxPayloadBytes byte limit" }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, keyProvider.getOrCreateKey())
         cipher.updateAAD(taskId.toByteArray(StandardCharsets.UTF_8))
@@ -32,7 +36,7 @@ class TaskPayloadCipher(private val keyProvider: TaskKeyProvider) {
 
     fun decrypt(taskId: String, envelope: ByteArray): String {
         require(taskId.isNotBlank() && taskId.length <= MAX_TASK_ID_LENGTH)
-        require(envelope.size <= MAX_ENVELOPE_BYTES) { "Encrypted task payload exceeds the 1 MiB limit" }
+        require(envelope.size <= MAX_SUPPORTED_ENVELOPE_BYTES) { "Encrypted task payload exceeds the supported 16 MiB limit" }
         require(envelope.size >= 2 + GCM_IV_LENGTH + GCM_TAG_LENGTH_BYTES) {
             "Encrypted task payload is truncated"
         }
@@ -61,8 +65,7 @@ class TaskPayloadCipher(private val keyProvider: TaskKeyProvider) {
         private const val GCM_TAG_LENGTH_BITS = 128
         private const val GCM_TAG_LENGTH_BYTES = GCM_TAG_LENGTH_BITS / 8
         private const val MAX_TASK_ID_LENGTH = 256
-        private const val MAX_PAYLOAD_BYTES = 1024 * 1024
-        private const val MAX_ENVELOPE_BYTES = MAX_PAYLOAD_BYTES + 64
+        private const val MAX_SUPPORTED_ENVELOPE_BYTES = AgentResourceLimits.MAX_TASK_PAYLOAD_BYTES + 64
     }
 }
 
