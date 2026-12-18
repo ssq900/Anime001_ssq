@@ -3,7 +3,6 @@ package com.dsh.mobile
 import android.annotation.TargetApi
 import android.os.Build
 import java.io.File
-import java.io.BufferedInputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -118,20 +117,17 @@ class LocalRuntimeProcessHost(
 
     private fun drain(stream: java.io.InputStream, threadName: String): Thread =
         Thread({
-            BufferedInputStream(stream).use { input ->
-                val buffer = ByteArray(4096)
+            java.io.InputStreamReader(stream, Charsets.UTF_8).use { reader ->
                 val line = StringBuilder()
                 while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    for (index in 0 until count) {
-                        val char = (buffer[index].toInt() and 0xff).toChar()
-                        if (char == '\n') {
-                            if (line.isNotEmpty()) runCatching { onOutput(line.toString()) }
-                            line.setLength(0)
-                        } else if (line.length < MAX_LOG_LINE_CHARS && char != '\r') {
-                            line.append(char)
-                        }
+                    val value = reader.read()
+                    if (value < 0) break
+                    val char = value.toChar()
+                    if (char == '\n') {
+                        if (line.isNotEmpty()) runCatching { onOutput(line.toString()) }
+                        line.setLength(0)
+                    } else if (line.length < MAX_LOG_LINE_CHARS && char != '\r') {
+                        line.append(char)
                     }
                 }
                 if (line.isNotEmpty()) runCatching { onOutput(line.toString()) }
