@@ -10,6 +10,7 @@ import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Executes a planned task DAG using independent DSH ACP sessions.
@@ -31,6 +32,7 @@ class AcpAgentScheduler(
 
     private val stateLock = Any()
     private val activeSessionIds = ConcurrentHashMap.newKeySet<String>()
+    private val executing = AtomicBoolean(false)
 
     @Volatile private var cancellationRequested = false
 
@@ -40,6 +42,16 @@ class AcpAgentScheduler(
     }
 
     fun execute(task: AgentTask, workspace: File): AgentTask {
+        check(executing.compareAndSet(false, true)) { "This scheduler is already executing a task" }
+        try {
+            return executeInternal(task, workspace)
+        } finally {
+            executing.set(false)
+            activeSessionIds.clear()
+        }
+    }
+
+    private fun executeInternal(task: AgentTask, workspace: File): AgentTask {
         require(task.status == AgentTaskStatus.PLANNED || task.status == AgentTaskStatus.RUNNING) {
             "Task must be planned before execution"
         }
@@ -189,6 +201,9 @@ class AcpAgentScheduler(
             it.status == AgentStepStatus.SUCCEEDED || it.status == AgentStepStatus.SKIPPED
         }
         current = when {
+            AgentTaskStatus.CANCELLED == current.status ||
+                AgentTaskStatus.SUCCEEDED == current.status ||
+                AgentTaskStatus.FAILED == current.status -> current
             cancellationRequested -> AgentTaskReducer.cancel(current)
             allTerminal -> current.copy(
                 status = AgentTaskStatus.SUCCEEDED,

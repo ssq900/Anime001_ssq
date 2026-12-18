@@ -157,4 +157,15 @@ AcpAgentScheduler 已从单步骤串行调度升级为有界并行 DAG 调度：
 - 当前受限命令执行不是完整 PRoot Linux 交互式终端。
 - MCP server/stdio 工具桥、浏览器自动化、统一远程 RPC 和完整后台任务通知仍待实现。
 - Android 前台服务、厂商后台策略及长时间运行需要真机验收。
-- SQLCipher/数据库静态加密尚未接入；当前 SQLite 任务库不能视为加密存储。
+- 任务正文现通过 Android Keystore 管理的 AES-GCM 密钥加密后写入 SQLite，任务 ID 作为认证附加数据；任务 ID、状态和时间戳等索引元数据仍可见，尚未使用 SQLCipher 进行整库加密。
+
+
+## 2026-12-18 后续安全改进：任务内容加密
+
+- AgentTaskStore schema 升级到 v2；新任务正文使用 AES-GCM 加密后存入 payload_encrypted。
+- AES 密钥由 Android Keystore 生成和保护，不以明文写入应用数据库。
+- 每次加密使用新的随机 IV；任务 ID 作为 GCM AAD，防止密文在不同任务记录间调换。
+- v1 数据库升级时先加密旧 payload，再清空原 goal/payload 明文列；迁移失败则由 SQLite 升级事务回滚。
+- 任务 ID、状态、创建/更新时间仍保留为可查询元数据；这不是 SQLCipher 整库加密。
+- AndroidManifest 已关闭应用自动备份，避免恢复数据库却缺少对应 Keystore 密钥。
+- 新增单元测试覆盖加解密、随机 IV、篡改检测和任务 ID 绑定。

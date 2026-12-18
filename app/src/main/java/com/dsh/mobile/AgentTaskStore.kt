@@ -14,15 +14,19 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
     null,
     DATABASE_VERSION
 ) {
+    private val payloadCipher = TaskPayloadCipher(AndroidKeystoreTaskKeyProvider())
     @Synchronized
     fun save(task: AgentTask) {
+        require(task.id.isNotBlank()) { "Task ID must not be blank" }
         val values = ContentValues().apply {
             put("task_id", task.id)
-            put("goal", task.goal)
+            // Keep queryable operational metadata, but never duplicate task content in plaintext.
+            put("goal", "")
             put("status", task.status.name)
             put("created_at", task.createdAtEpochMillis)
             put("updated_at", task.updatedAtEpochMillis)
-            put("payload", encode(task).toString())
+            put("payload", "")
+            put("payload_encrypted", payloadCipher.encrypt(task.id, encode(task).toString()))
         }
         writableDatabase.insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -30,11 +34,11 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
     @Synchronized
     fun find(taskId: String): AgentTask? {
         readableDatabase.query(
-            TABLE, arrayOf("payload"), "task_id = ?", arrayOf(taskId),
+            TABLE, arrayOf("payload_encrypted"), "task_id = ?", arrayOf(taskId),
             null, null, null, "1"
         ).use { cursor ->
             if (!cursor.moveToFirst()) return null
-            return decode(cursor.getString(0))
+            return decode(taskId, cursor.getBlob(0))
         }
     }
 
@@ -43,10 +47,12 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
         require(limit in 1..500)
         val tasks = ArrayList<AgentTask>()
         readableDatabase.query(
-            TABLE, arrayOf("payload"), null, null, null, null,
+            TABLE, arrayOf("task_id", "payload_encrypted"), null, null, null, null,
             "updated_at DESC", limit.toString()
         ).use { cursor ->
-            while (cursor.moveToNext()) tasks += decode(cursor.getString(0))
+            while (cursor.moveToNext()) {
+                tasks += decode(cursor.getString(0), cursor.getBlob(1))
+            }
         }
         return tasks
     }
@@ -63,15 +69,33 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
                 status TEXT NOT NULL,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL,
-                payload TEXT NOT NULL
+                payload TEXT NOT NULL,
+                payload_encrypted BLOB NOT NULL
             )"""
         )
         db.execSQL("CREATE INDEX idx_agent_tasks_updated ON $TABLE(updated_at DESC)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Additive migrations only. Version 1 is the initial durable task schema.
-        if (oldVersion < 1) onCreate(db)
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE $TABLE ADD COLUMN payload_encrypted BLOB")
+            val legacyRows = ArrayList<Pair<String, String>>()
+            db.query(TABLE, arrayOf("task_id", "payload"), null, null, null, null, null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    legacyRows += cursor.getString(0) to cursor.getString(1)
+                }
+            }
+            legacyRows.forEach { (taskId, payload) ->
+                val values = ContentValues().apply {
+                    put("goal", "")
+                    put("payload", "")
+                    put("payload_encrypted", payloadCipher.encrypt(taskId, payload))
+                }
+                check(db.update(TABLE, values, "task_id = ?", arrayOf(taskId)) == 1) {
+                    "Unable to migrate encrypted task payload"
+                }
+            }
+        }
     }
 
     private fun encode(task: AgentTask): JSONObject {
@@ -100,8 +124,8 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
             .put("steps", steps)
     }
 
-    private fun decode(raw: String): AgentTask {
-        val json = JSONObject(raw)
+    private fun decode(taskId: String, encryptedPayload: ByteArray): AgentTask {
+        val json = JSONObject(payloadCipher.decrypt(taskId, encryptedPayload))
         val stepsJson = json.optJSONArray("steps") ?: JSONArray()
         val steps = ArrayList<AgentStep>(stepsJson.length())
         for (index in 0 until stepsJson.length()) {
@@ -136,7 +160,7 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DATABASE_NAME = "dsh_agent_tasks.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
         private const val TABLE = "agent_tasks"
     }
 }
