@@ -1,0 +1,65 @@
+package com.dsh.mobile
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class AgentOrchestrationTest {
+    @Test fun dependencyGraphMustBeAcyclicAndDependenciesRunFirst() {
+        val a = AgentStep(id = "a", role = AgentRole.PLANNER, title = "Plan", instruction = "Create plan")
+        val b = AgentStep(id = "b", role = AgentRole.DEVELOPER, title = "Build", instruction = "Implement", dependencies = listOf("a"))
+        val task = AgentTask(goal = "Build feature")
+        val planned = AgentTaskReducer.plan(task, listOf(a, b))
+        try {
+            AgentTaskReducer.start(planned, "b")
+            fail("Dependency should block execution")
+        } catch (_: IllegalArgumentException) { }
+        val startedA = AgentTaskReducer.start(planned, "a")
+        val doneA = AgentTaskReducer.complete(startedA, "a", "Plan ready")
+        val startedB = AgentTaskReducer.start(doneA, "b")
+        val doneB = AgentTaskReducer.complete(startedB, "b", "Feature implemented")
+        assertEquals(AgentTaskStatus.SUCCEEDED, doneB.status)
+    }
+
+    @Test fun cyclicPlansAreRejected() {
+        val a = AgentStep(id = "a", role = AgentRole.PLANNER, title = "A", instruction = "A", dependencies = listOf("b"))
+        val b = AgentStep(id = "b", role = AgentRole.TESTER, title = "B", instruction = "B", dependencies = listOf("a"))
+        try {
+            AgentTaskReducer.plan(AgentTask(goal = "Cycle"), listOf(a, b))
+            fail("Cycle should be rejected")
+        } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun failedStepCanRetryButTaskStopsAfterAttemptLimit() {
+        val step = AgentStep(id = "test", role = AgentRole.TESTER, title = "Test", instruction = "Run tests")
+        var task = AgentTaskReducer.plan(AgentTask(goal = "Test project"), listOf(step))
+        task = AgentTaskReducer.start(task, "test")
+        task = AgentTaskReducer.fail(task, "test", "First failure", maxAttempts = 2)
+        assertEquals(AgentTaskStatus.PLANNED, task.status)
+        task = AgentTaskReducer.start(task, "test")
+        task = AgentTaskReducer.fail(task, "test", "Second failure", maxAttempts = 2)
+        assertEquals(AgentTaskStatus.FAILED, task.status)
+    }
+
+    @Test fun riskyToolNeedsInvocationBoundOneShotApproval() {
+        val broker = AgentToolBroker()
+        var executions = 0
+        broker.register(ToolDescriptor("workspace.write", "Write a workspace file", ToolRisk.WORKSPACE_WRITE)) {
+            executions++
+            it["path"] ?: "missing"
+        }
+        val call = ToolInvocation(taskId = "task", stepId = "step", toolName = "workspace.write", arguments = mapOf("path" to "README.md"))
+        val pending = broker.invoke(call) as ToolExecutionResult.NeedsApproval
+        assertEquals(0, executions)
+        val approved = broker.decide(pending.approval.invocation.id, ApprovalDecision.APPROVE_ONCE)
+        assertEquals(ToolExecutionResult.Completed("README.md"), approved)
+        assertEquals(1, executions)
+        assertTrue(broker.decide(pending.approval.invocation.id, ApprovalDecision.APPROVE_ONCE) is ToolExecutionResult.Rejected)
+    }
+
+    @Test fun unknownToolsAreRejectedAndReadOnlyToolsDoNotNeedApproval() {
+        val broker = AgentToolBroker()
+        assertTrue(broker.invoke(ToolInvocation(taskId = "t", stepId = "s", toolName = "shell.exec")) is ToolExecutionResult.Rejected)
+        broker.register(ToolDescriptor("workspace.read", "Read workspace metadata", ToolRisk.READ_ONLY, false)) { "ok" }
+        assertEquals(ToolExecutionResult.Completed("ok"), broker.invoke(ToolInvocation(taskId = "t", stepId = "s", toolName = "workspace.read")))
+    }
+}
