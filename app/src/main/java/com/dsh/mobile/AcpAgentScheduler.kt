@@ -29,23 +29,33 @@ class AcpAgentScheduler(
         cancellationRequested = false
         persist(current)
 
-        while (current.steps.any { it.status == AgentStepStatus.PENDING || it.status == AgentStepStatus.FAILED }) {
+        while (current.steps.any { it.status == AgentStepStatus.PENDING || it.status == AgentStepStatus.FAILED || it.status == AgentStepStatus.RUNNING }) {
             if (cancellationRequested || Thread.currentThread().isInterrupted) {
                 current = AgentTaskReducer.cancel(current)
                 persist(current)
                 return current
             }
             val ready = current.steps.firstOrNull { step ->
-                (step.status == AgentStepStatus.PENDING || step.status == AgentStepStatus.FAILED) &&
+                (step.status == AgentStepStatus.PENDING || step.status == AgentStepStatus.FAILED || step.status == AgentStepStatus.RUNNING) &&
                     step.dependencies.all { dependency ->
                         current.steps.first { it.id == dependency }.status == AgentStepStatus.SUCCEEDED
                     }
             } ?: break
 
-            current = AgentTaskReducer.start(current, ready.id)
-            persist(current)
+            if (ready.status != AgentStepStatus.RUNNING) {
+                current = AgentTaskReducer.start(current, ready.id)
+                persist(current)
+            }
             try {
-                val output = runStep(current, ready, root)
+                val output = runStep(current, ready, root) { sessionId ->
+                    current = current.copy(
+                        steps = current.steps.map { step ->
+                            if (step.id == ready.id) step.copy(acpSessionId = sessionId) else step
+                        },
+                        updatedAtEpochMillis = System.currentTimeMillis()
+                    )
+                    persist(current)
+                }
                 current = AgentTaskReducer.complete(current, ready.id, output)
             } catch (failure: Exception) {
                 if (cancellationRequested || Thread.currentThread().isInterrupted) {
@@ -81,8 +91,14 @@ class AcpAgentScheduler(
         activeSessionId?.let { sessionId -> runCatching { client.cancel(sessionId) } }
     }
 
-    private fun runStep(task: AgentTask, step: AgentStep, workspace: File): String {
-        val session = client.createSession(workspace.absolutePath)
+    private fun runStep(
+        task: AgentTask,
+        step: AgentStep,
+        workspace: File,
+        onSessionCreated: (String) -> Unit
+    ): String {
+        val session = step.acpSessionId?.let { client.resumeSession(it, workspace.absolutePath) }
+            ?: client.createSession(workspace.absolutePath).also { onSessionCreated(it.id) }
         activeSessionId = session.id
         val output = StringBuilder()
         val listener = client.addSessionUpdateListener { params ->
