@@ -263,7 +263,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     .setView(name)
                     .setPositiveButton("继续") { _, _ ->
                         val relative = listOf(directory, name.text.toString().trim()).filter { it.isNotEmpty() }.joinToString("/")
-                        showFileEditor(files, relative, "", null)
+                        showFileEditor(files, relative, "", null, createNew = true)
                     }
                     .setNegativeButton("取消", null)
                     .show()
@@ -321,7 +321,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         files: WorkspaceFileService,
         relativePath: String,
         initialText: String,
-        expectedHash: String?
+        expectedHash: String?,
+        createNew: Boolean = false
     ) {
         val editor = EditText(this).apply {
             setText(initialText)
@@ -345,7 +346,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     .setMessage("将覆盖工作区文件：" + relativePath + "\n写入前会检查文件哈希，防止覆盖外部更新。")
                     .setPositiveButton("批准写入") { _, _ ->
                         worker.execute {
-                            val saved = runCatching { files.write(relativePath, changed, expectedHash) }
+                            val saved = runCatching { files.write(relativePath, changed, expectedHash, createOnly = createNew) }
                             main.post {
                                 showMessage(if (saved.isSuccess) "保存成功" else "保存失败",
                                     saved.exceptionOrNull()?.message ?: relativePath)
