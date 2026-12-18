@@ -70,10 +70,12 @@ class AcpModelAdapter(private val client: AcpStdioClient) {
                         for (choiceIndex in 0 until nested.length()) {
                             val option = nested.optJSONObject(choiceIndex) ?: continue
                             val value = option.optString("value")
-                            if (value.isBlank()) continue
+                            if (value.isBlank() && id != REASONING_CONFIG_ID) continue
                             choices += ModelChoice(
                                 value = value,
-                                label = option.optString("name").ifBlank { value },
+                                label = option.optString("name").ifBlank {
+                                    if (value.isBlank()) "Provider default" else value
+                                },
                                 description = option.optString("description").takeIf { it.isNotBlank() },
                                 selected = currentValue == value,
                                 groupId = groupId,
@@ -83,10 +85,12 @@ class AcpModelAdapter(private val client: AcpStdioClient) {
                     } else {
                         // Accept a flat options array for compatible ACP implementations.
                         val value = group.optString("value")
-                        if (value.isNotBlank()) {
+                        if (value.isNotBlank() || id == REASONING_CONFIG_ID) {
                             choices += ModelChoice(
                                 value = value,
-                                label = group.optString("name").ifBlank { value },
+                                label = group.optString("name").ifBlank {
+                                    if (value.isBlank()) "Provider default" else value
+                                },
                                 description = group.optString("description").takeIf { it.isNotBlank() },
                                 selected = currentValue == value,
                                 groupId = null,
