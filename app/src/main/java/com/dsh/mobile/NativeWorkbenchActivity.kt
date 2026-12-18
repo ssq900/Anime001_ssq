@@ -687,7 +687,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 val text = block.optString("text")
                 main.post {
                     if (assistantMessage == null) assistantMessage = addMessage("DSH", "", false)
-                    if (assistantMessage?.text?.toString() == "DSH\\n正在思考…") assistantMessage?.text = "DSH\n"
+                    if (assistantMessage?.text?.toString() == "DSH\n正在思考…") assistantMessage?.text = "DSH\n"
                     assistantMessage?.append(text)
                     scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
                 }
