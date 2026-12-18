@@ -39,6 +39,7 @@ class AgentToolBroker {
     private data class RegisteredTool(val descriptor: ToolDescriptor, val handler: ToolHandler)
     private val tools = LinkedHashMap<String, RegisteredTool>()
     private val pending = LinkedHashMap<String, PendingToolApproval>()
+    private val consumed = LinkedHashSet<String>()
 
     @Synchronized fun register(descriptor: ToolDescriptor, handler: ToolHandler) {
         require(!tools.containsKey(descriptor.name)) { "Tool is already registered" }
@@ -46,6 +47,9 @@ class AgentToolBroker {
     }
 
     @Synchronized fun invoke(invocation: ToolInvocation): ToolExecutionResult {
+        if (invocation.id in consumed || invocation.id in pending) {
+            return ToolExecutionResult.Rejected("Invocation ID has already been used")
+        }
         val tool = tools[invocation.toolName] ?: return ToolExecutionResult.Rejected("Tool is not allowlisted")
         if (tool.descriptor.requiredApproval) {
             val approval = PendingToolApproval(invocation, tool.descriptor, "This action has ${tool.descriptor.risk.name.lowercase()} risk")
@@ -66,6 +70,13 @@ class AgentToolBroker {
     }
 
     @Synchronized fun pendingApprovals(): List<PendingToolApproval> = pending.values.toList()
+
+    private fun rememberConsumed(id: String) {
+        consumed.add(id)
+        while (consumed.size > MAX_CONSUMED_INVOCATIONS) {
+            consumed.remove(consumed.first())
+        }
+    }
     private fun execute(tool: RegisteredTool, invocation: ToolInvocation): ToolExecutionResult = try {
         ToolExecutionResult.Completed(tool.handler.execute(invocation.arguments))
     } catch (failure: Exception) { ToolExecutionResult.Failed(failure.message ?: "Tool execution failed") }
