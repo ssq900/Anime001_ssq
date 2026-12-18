@@ -5,6 +5,7 @@ import java.io.File
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class WorkspaceCommandResult(
     val command: List<String>,
@@ -60,8 +61,8 @@ class WorkspaceCommandExecutor(
         }
         val process = builder.start()
         val captured = ByteArrayOutputStream()
-        @Volatile var truncated = false
-        val reader = Thread({ capture(process.inputStream, captured) { truncated = true } }, "dsh-command-output")
+        val truncated = AtomicBoolean(false)
+        val reader = Thread({ capture(process.inputStream, captured) { truncated.set(true) } }, "dsh-command-output")
             .apply { isDaemon = true; start() }
         val completed = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
         if (!completed) {
@@ -75,7 +76,7 @@ class WorkspaceCommandExecutor(
             exitCode = if (completed) process.exitValue() else -1,
             output = captured.toString(StandardCharsets.UTF_8.name()),
             timedOut = !completed,
-            outputTruncated = truncated
+            outputTruncated = truncated.get()
         )
     }
 
