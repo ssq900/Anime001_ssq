@@ -315,7 +315,7 @@ class AcpAgentScheduler(
             check(response.optString("stopReason") != "cancelled") { "DSH cancelled the agent step" }
             val result = synchronized(output) {
                 output.toString().trim().let { value ->
-                    if (output.length >= MAX_STEP_OUTPUT_CHARS) value + "\\n\\n[Output truncated at $MAX_STEP_OUTPUT_CHARS characters.]" else value
+                    if (outputTruncated) value + "\n\n[Output truncated at $MAX_STEP_OUTPUT_CHARS characters.]" else value
                 }
             }
             check(result.isNotEmpty()) { "DSH ACP completed without an assistant message" }
