@@ -60,7 +60,7 @@ class SecureRuntimeLayerExtractor {
                         val entry = tar.nextTarEntry ?: break
                         entryCount++
                         if (entryCount > layer.entries) throw IOException("Runtime layer has too many entries")
-                        val relative = validateArchivePath(entry.name)
+                        val relative = validateArchivePath(entry.name, entry.isDirectory)
                         if (!seen.add(relative)) throw IOException("Duplicate runtime archive entry: $relative")
                         val output = File(root, relative)
                         ensureInsideRoot(root, output)
@@ -136,7 +136,7 @@ class SecureRuntimeLayerExtractor {
             raw.contains('\\') || raw.contains('\u0000') || raw.endsWith("/")) {
             throw IOException("Unsafe runtime archive path")
         }
-        val parts = raw.split('/')
+        val parts = normalized.split('/')
         if (parts.any { it.isEmpty() || it == "." || it == ".." }) {
             throw IOException("Runtime archive path traversal rejected")
         }
