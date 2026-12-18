@@ -308,6 +308,19 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         }
     }
 
+    private fun workspaceContext(): Triple<java.io.File, java.io.File, LocalRuntimeManifest>? {
+        val workspace = RuntimeServiceRegistry.activeWorkspace ?: return null
+        val runtimeRoot = RuntimeServiceRegistry.activeRuntimeRoot ?: return null
+        val manifest = RuntimeServiceRegistry.activeManifest ?: return null
+        return runCatching {
+            val canonicalWorkspace = workspace.canonicalFile
+            val canonicalRoot = runtimeRoot.canonicalFile
+            require(canonicalWorkspace.isDirectory && canonicalWorkspace.canRead())
+            require(canonicalRoot.isDirectory && canonicalRoot.canRead())
+            Triple(canonicalWorkspace, canonicalRoot, manifest)
+        }.getOrNull()
+    }
+
     private fun buildTerminal() {
         val context = workspaceContext()
         if (context == null) {
@@ -677,6 +690,72 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun refreshModelButton() {
+        val model = AcpModelAdapter.selectedModel(modelSettings) ?: "DSH 默认模型"
+        val effort = AcpModelAdapter.selectedReasoningEffort(modelSettings) ?: "默认推理"
+        modelButton?.text = "模型设置 · $model · $effort"
+    }
+
+    private fun showModelSettings() {
+        val client = RuntimeServiceRegistry.activeClient
+        val currentSession = session
+        if (client == null || currentSession == null) {
+            showMessage("模型设置", "本机 DSH 会话尚未连接。")
+            return
+        }
+        val available = modelSettings.filter { it.choices.isNotEmpty() }
+        if (available.isEmpty()) {
+            showMessage("模型设置", "当前 DSH ACP 服务没有提供可切换的模型配置。")
+            return
+        }
+        val settingLabels = available.map { setting ->
+            val current = setting.choices.firstOrNull { it.selected }?.label
+                ?: setting.currentValue?.takeIf { it.isNotEmpty() }
+                ?: "未设置"
+            "${setting.label} · $current"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("模型与推理配置")
+            .setItems(settingLabels) { _, settingIndex ->
+                val setting = available[settingIndex]
+                val choiceLabels = setting.choices.map { choice ->
+                    buildString {
+                        choice.groupLabel?.let { append(it).append(" · ") }
+                        append(choice.label)
+                        if (choice.selected) append("  ✓")
+                    }
+                }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle(setting.label)
+                    .setItems(choiceLabels) { _, choiceIndex ->
+                        val choice = setting.choices[choiceIndex]
+                        status.text = "正在更新 ${setting.label}…"
+                        worker.execute {
+                            try {
+                                val updated = AcpModelAdapter(client).select(currentSession.id, setting, choice.value)
+                                main.post {
+                                    if (!isFinishing && !isDestroyed) {
+                                        modelSettings = updated
+                                        refreshModelButton()
+                                        status.text = "已更新 ${setting.label}"
+                                    }
+                                }
+                            } catch (failure: Exception) {
+                                main.post {
+                                    if (!isFinishing && !isDestroyed) {
+                                        status.text = "模型配置失败：${failure.message ?: "未知错误"}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .setNegativeButton("返回", null)
+                    .show()
+            }
+            .setNegativeButton("关闭", null)
+            .show()
     }
 
     private fun sendMessage() {
