@@ -23,7 +23,7 @@ class SecureRuntimeLayerExtractorTest {
                 extractor.validateArchivePath(path, false)
             }
         }
-        assertThrows(IllegalArgumentException::class.java) {
+        assertThrows(IOException::class.java) {
             extractor.validateArchivePath("../outside/", true)
         }
     }
@@ -31,10 +31,10 @@ class SecureRuntimeLayerExtractorTest {
     @Test fun allowsInRootSymlinksAndRejectsRootEscape() {
         extractor.validateSymlinkTarget("usr/bin/dsh", "../lib/dsh")
         extractor.validateSymlinkTarget("usr/bin/dsh", "/usr/lib/dsh")
-        assertThrows(IllegalArgumentException::class.java) {
+        assertThrows(IOException::class.java) {
             extractor.validateSymlinkTarget("usr/bin/dsh", "../../../../tmp/escape")
         }
-        assertThrows(IllegalArgumentException::class.java) {
+        assertThrows(IOException::class.java) {
             extractor.validateSymlinkTarget("usr/bin/dsh", "/../../outside")
         }
     }
