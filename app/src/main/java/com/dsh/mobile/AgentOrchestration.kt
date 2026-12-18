@@ -133,7 +133,7 @@ object AgentTaskReducer {
 
     fun cancel(task: AgentTask): AgentTask {
         require(task.status != AgentTaskStatus.SUCCEEDED && task.status != AgentTaskStatus.FAILED)
-        return task.copy(status = AgentTaskStatus.CANCELLED, steps = task.steps.map { if (it.status == AgentStepStatus.PENDING) it.copy(status = AgentStepStatus.SKIPPED) else it }, updatedAtEpochMillis = now())
+        return task.copy(status = AgentTaskStatus.CANCELLED, steps = task.steps.map { if (it.status == AgentStepStatus.PENDING || it.status == AgentStepStatus.RUNNING || it.status == AgentStepStatus.WAITING_APPROVAL) it.copy(status = AgentStepStatus.SKIPPED) else it }, updatedAtEpochMillis = now())
     }
 
     private fun updateStep(task: AgentTask, id: String, transform: (AgentStep) -> AgentStep): AgentTask {
