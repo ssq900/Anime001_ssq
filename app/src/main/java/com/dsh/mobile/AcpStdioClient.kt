@@ -3,6 +3,7 @@ package com.dsh.mobile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedOutputStream
+import java.io.Closeable
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.charset.StandardCharsets
@@ -204,6 +205,15 @@ class AcpStdioClient(
         } catch (failure: Throwable) {
             if (!closed) failAll(failure)
         }
+    }
+
+    fun addSessionUpdateListener(listener: (JSONObject) -> Unit): Closeable {
+        sessionUpdateListeners.add(listener)
+        return Closeable { sessionUpdateListeners.remove(listener) }
+    }
+
+    fun setPermissionRequestHandler(handler: (JSONObject) -> String) {
+        permissionRequestHandler = handler
     }
 
     private fun dispatchNotification(method: String, params: JSONObject) {
