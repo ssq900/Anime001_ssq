@@ -30,9 +30,13 @@ class TaskPayloadCipherTest {
     }
 
     @Test
-    fun configuredPayloadLimitIsEnforced() {
-        val configured = TaskPayloadCipher(TaskKeyProvider { key }, maxPayloadBytes = 1024 * 1024)
-        val oversized = "x".repeat(1024 * 1024 + 1)
+    fun configuredPayloadLimitCanBeRaisedAboveDefaultAndIsEnforced() {
+        val configured = TaskPayloadCipher(TaskKeyProvider { key }, maxPayloadBytes = 2 * 1024 * 1024)
+        val accepted = "x".repeat(1200 * 1024)
+        val encrypted = configured.encrypt("task-configured", accepted)
+        assertEquals(accepted, configured.decrypt("task-configured", encrypted))
+
+        val oversized = "x".repeat(2 * 1024 * 1024 + 1)
         assertTrue(runCatching { configured.encrypt("task-configured", oversized) }.isFailure)
     }
 
