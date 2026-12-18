@@ -26,7 +26,7 @@ class OfficialDshRuntimeManifestTest {
 
     @Test fun rejectsModifiedManifestAndInvalidSignature() {
         val (bytes, signature, rawKey) = signedManifest()
-        val modified = bytes.copyOf().also { it[it.lastIndex] = (it.last() xor 1) }
+        val modified = bytes.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
         assertThrows(IllegalArgumentException::class.java) {
             OfficialDshRuntimeManifest.verifyAndParseWithKey(
                 modified, signature, "arm64-v8a", "1.1.0", null, false, rawKey
@@ -67,7 +67,7 @@ class OfficialDshRuntimeManifestTest {
     @Test fun rejectsLayerDigestIdentityMismatch() {
         val pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
         val rawKey = pair.public.encoded.takeLast(32).toByteArray()
-        val json = manifestJson().replace("aaaaaaaaaaaa", "cccccccccccc")
+        val json = manifestJson(rawKey).replace("aaaaaaaaaaaa", "cccccccccccc")
         val bytes = json.toByteArray(Charsets.UTF_8)
         val signature = Signature.getInstance("Ed25519").run {
             initSign(pair.private)
@@ -84,7 +84,7 @@ class OfficialDshRuntimeManifestTest {
     private fun signedManifest(): Triple<ByteArray, String, ByteArray> {
         val pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
         val rawKey = pair.public.encoded.takeLast(32).toByteArray()
-        val bytes = manifestJson().toByteArray(Charsets.UTF_8)
+        val bytes = manifestJson(rawKey).toByteArray(Charsets.UTF_8)
         val signature = Signature.getInstance("Ed25519").run {
             initSign(pair.private)
             update(bytes)
@@ -93,7 +93,9 @@ class OfficialDshRuntimeManifestTest {
         return Triple(bytes, signature, rawKey)
     }
 
-    private fun manifestJson(): String {
+    private fun manifestJson(rawKey: ByteArray): String {
+        val keyId = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(rawKey).take(8).joinToString("") { "%02x".format(it) }
         val baseSha = "a".repeat(64)
         val harnessSha = "b".repeat(64)
         fun asset(file: String, sha: String) = JSONObject()
@@ -122,7 +124,7 @@ class OfficialDshRuntimeManifestTest {
             .put("minAppVersion", "1.1.0")
             .put("signing", JSONObject()
                 .put("algorithm", "Ed25519")
-                .put("keyId", "test-key")
+                .put("keyId", keyId)
                 .put("signatureFile", "manifest.json.sig"))
             .put("assetBaseUrl", "https://github.com/sorsama/dsh-mobile-runtime/releases/download/2026.12.18-1/")
             .put("harness", JSONObject().put("package", "@deepseek-ai/dsh").put("version", "0.2.2-rc.1"))
