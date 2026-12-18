@@ -108,6 +108,16 @@ class LocalRuntimeService : Service() {
     }
 
     companion object {
+        fun start(context: Context) {
+            check(Build.VERSION.SDK_INT >= 26) { "Local runtime requires Android 8.0 or newer" }
+            val intent = Intent(context, LocalRuntimeService::class.java).setAction(ACTION_START)
+            androidx.core.content.ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            context.startService(Intent(context, LocalRuntimeService::class.java).setAction(ACTION_STOP))
+        }
+
         const val ACTION_START = "com.dsh.mobile.action.START_LOCAL_RUNTIME"
         const val ACTION_STOP = "com.dsh.mobile.action.STOP_LOCAL_RUNTIME"
         private const val CHANNEL_ID = "dsh_local_runtime"
@@ -118,4 +128,6 @@ class LocalRuntimeService : Service() {
 /** In-process capability installed by the verified runtime bootstrapper. */
 object RuntimeServiceRegistry {
     @Volatile var processFactory: (() -> ManagedRuntimeProcess)? = null
+    @Volatile var activeClient: AcpStdioClient? = null
+    @Volatile var activeWorkspace: java.io.File? = null
 }
