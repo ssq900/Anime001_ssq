@@ -31,6 +31,11 @@ class LocalRuntimeInstaller(
 ) {
     enum class Stage { VERIFY_MANIFEST, DOWNLOAD, VERIFY_ARCHIVE, EXTRACT, ACTIVATE }
 
+    private val downloadClient = client.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
     suspend fun install(manifestBytes: ByteArray, signatureBytes: ByteArray, expectedAbi: String): File =
         withContext(Dispatchers.IO) {
             onStage(Stage.VERIFY_MANIFEST)
@@ -81,7 +86,7 @@ class LocalRuntimeInstaller(
             .header("Accept", "application/zip")
             .get()
             .build()
-        client.newCall(request).execute().use { response ->
+        downloadClient.newCall(request).execute().use { response ->
             if (response.code != 200) throw IOException("Runtime download failed: HTTP " + response.code)
             val body = response.body ?: throw IOException("Runtime download response is empty")
             val declaredLength = body.contentLength()
