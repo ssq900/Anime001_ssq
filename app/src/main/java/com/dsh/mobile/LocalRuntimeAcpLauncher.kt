@@ -24,6 +24,8 @@ class LocalRuntimeAcpLauncher(
         val canonicalWorkspace = workspace.canonicalFile
         require(canonicalWorkspace.isDirectory && canonicalWorkspace.canRead())
         RuntimeServiceRegistry.activeWorkspace = canonicalWorkspace
+        RuntimeServiceRegistry.activeRuntimeRoot = runtimeRoot.canonicalFile
+        RuntimeServiceRegistry.activeManifest = manifest
         RuntimeServiceRegistry.processFactory = {
             lateinit var created: AcpStdioClient
             created = launch(
