@@ -62,6 +62,26 @@ class RuntimeLifecycleSupervisorTest {
     }
 
     @Test
+    fun closedSupervisorCannotBeStartedAgain() {
+        val launches = AtomicInteger()
+        val supervisor = RuntimeLifecycleSupervisor(
+            processFactory = {
+                launches.incrementAndGet()
+                FakeProcess()
+            },
+            healthIntervalMillis = 250
+        )
+        supervisor.start()
+        supervisor.close()
+        try {
+            supervisor.start()
+            throw AssertionError("closed supervisor unexpectedly restarted")
+        } catch (expected: IllegalStateException) {
+            assertEquals(1, launches.get())
+        }
+    }
+
+    @Test
     fun exhaustedRestartBudgetTransitionsToFailed() {
         val process = FakeProcess()
         val supervisor = RuntimeLifecycleSupervisor(
