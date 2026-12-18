@@ -3,6 +3,7 @@ package com.dsh.mobile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.io.IOException
 
 class SecureRuntimeLayerExtractorTest {
     private val extractor = SecureRuntimeLayerExtractor()
@@ -18,7 +19,7 @@ class SecureRuntimeLayerExtractorTest {
             "../outside", "usr/../../outside", "/etc/passwd", "./usr/bin/dsh",
             "usr//bin", "usr/./bin", "usr/bin/", "C:\\Windows\\file"
         ).forEach { path ->
-            assertThrows(IllegalArgumentException::class.java) {
+            assertThrows(IOException::class.java) {
                 extractor.validateArchivePath(path, false)
             }
         }
