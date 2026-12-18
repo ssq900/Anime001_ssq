@@ -54,6 +54,7 @@ class AgentOrchestrationTest {
         assertEquals(ToolExecutionResult.Completed("README.md"), approved)
         assertEquals(1, executions)
         assertTrue(broker.decide(pending.approval.invocation.id, ApprovalDecision.APPROVE_ONCE) is ToolExecutionResult.Rejected)
+        assertTrue(broker.invoke(call) is ToolExecutionResult.Rejected)
     }
 
     @Test fun unknownToolsAreRejectedAndReadOnlyToolsDoNotNeedApproval() {
