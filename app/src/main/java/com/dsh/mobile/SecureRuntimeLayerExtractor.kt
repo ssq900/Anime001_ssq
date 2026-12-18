@@ -54,7 +54,7 @@ class SecureRuntimeLayerExtractor {
         var unpackedBytes = 0L
 
         archive.inputStream().buffered().use { fileInput ->
-            ZstdInputStream(fileInput).use { zstd ->
+            ZstdInputStream(fileInput).setLongMax(layer.zstdWindowLog).use { zstd ->
                 TarArchiveInputStream(zstd).use { tar ->
                     while (true) {
                         val entry = tar.nextTarEntry ?: break
