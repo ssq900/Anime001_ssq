@@ -33,6 +33,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private var updateSubscription: Closeable? = null
     private var assistantMessage: TextView? = null
     private var approvalCount = 0
+    private var modelSettings: List<ModelSetting> = emptyList()
+    private var modelButton: Button? = null
     private var activeTab = TAB_CHAT
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,7 +81,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             background = rounded(COLOR_PANEL, 12)
             setPadding(dp(3), dp(3), dp(3), dp(3))
         }
-        listOf("聊天", "终端", "文件", "Git", "审批").forEachIndexed { index, label ->
+        listOf("聊天", "任务", "终端", "文件", "Git", "审批").forEachIndexed { index, label ->
             tabs.addView(Button(this).apply {
                 text = label
                 textSize = 11f
@@ -104,6 +106,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         content.removeAllViews()
         when (tab) {
             TAB_CHAT -> buildChat()
+            TAB_TASKS -> buildTasks()
             TAB_TERMINAL -> buildTerminal()
             TAB_FILES -> buildFiles()
             TAB_GIT -> buildGit()
@@ -112,6 +115,15 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     private fun buildChat() {
+        val modelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        modelButton = Button(this).apply {
+            text = "模型设置"
+            isAllCaps = false
+            isEnabled = modelSettings.isNotEmpty()
+            setOnClickListener { showModelSettings() }
+        }
+        modelRow.addView(modelButton, LinearLayout.LayoutParams(-1, dp(42)))
+        content.addView(modelRow)
         scroll = ScrollView(this).apply { isFillViewport = true }
         messages = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -152,6 +164,112 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         if (session == null) {
             addMessage("系统", "本机 DSH 会话尚未连接。请先安装并验证本机运行时，然后启动前台运行服务。", false)
         }
+    }
+
+    private fun buildTasks() {
+        val tasks = runCatching { AgentTaskStore(this).recent(100) }.getOrElse {
+            showUnavailable("任务", "任务数据库暂不可用：" + (it.message ?: "未知错误"))
+            return
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (tasks.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = "还没有已保存的 Agent 任务。任务计划由上层 Planner 创建，执行状态和步骤结果会保存在本机 SQLite。"
+                setTextColor(COLOR_MUTED)
+                textSize = 13f
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+            })
+        }
+        tasks.forEach { task ->
+            list.addView(Button(this).apply {
+                text = task.status.name + " · " + task.goal.take(48) + "\n" +
+                    task.steps.count { it.status == AgentStepStatus.SUCCEEDED } + "/" + task.steps.size + " 步完成"
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                isAllCaps = false
+                setOnClickListener {
+                    val details = task.steps.joinToString("\n\n") { step ->
+                        step.role.name + " · " + step.title + "\n状态：" + step.status.name +
+                            "\n尝试次数：" + step.attempts +
+                            (step.error?.let { "\n错误：" + it } ?: "") +
+                            (step.output?.let { "\n结果：" + it.take(500) } ?: "")
+                    }
+                    showMessage(task.goal, details.ifBlank { "任务没有步骤" })
+                }
+            }, LinearLayout.LayoutParams(-1, dp(66)).apply { bottomMargin = dp(6) })
+        }
+        val scrollView = ScrollView(this).apply { addView(list) }
+        content.addView(scrollView, LinearLayout.LayoutParams(-1, -1))
+    }
+
+    private fun showModelSettings() {
+        val client = RuntimeServiceRegistry.activeClient ?: return
+        val current = session ?: return
+        val settings = modelSettings
+        if (settings.isEmpty()) {
+            showMessage("模型设置", "当前 DSH 会话没有公布可切换的模型配置选项。")
+            return
+        }
+        val adapter = AcpModelAdapter(client)
+        val model = settings.firstOrNull { it.id == "model" }
+        val reasoning = settings.firstOrNull { it.id == "reasoning_effort" }
+        val labels = ArrayList<String>()
+        val options = ArrayList<ModelSetting>()
+        if (model != null) {
+            labels += "模型：" + (adapter.selectedModel(settings) ?: "未指定")
+            options += model
+        }
+        if (reasoning != null) {
+            labels += "推理强度：" + (adapter.selectedReasoningEffort(settings) ?: "未指定")
+            options += reasoning
+        }
+        AlertDialog.Builder(this)
+            .setTitle("DSH 模型配置")
+            .setItems(labels.toTypedArray()) { _, index -> showModelChoice(current, adapter, options[index]) }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun showModelChoice(
+        current: AcpStdioClient.Session,
+        adapter: AcpModelAdapter,
+        setting: ModelSetting
+    ) {
+        if (setting.choices.isEmpty()) {
+            showMessage(setting.label, "DSH 没有公布可选值。")
+            return
+        }
+        val labels = setting.choices.map { choice ->
+            (choice.groupLabel?.let { "$it · " } ?: "") + choice.label +
+                (if (choice.selected) "  ✓" else "")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("选择" + setting.label)
+            .setItems(labels.toTypedArray()) { _, index ->
+                val choice = setting.choices[index]
+                worker.execute {
+                    val updated = runCatching { adapter.select(current.id, setting, choice.value) }
+                    main.post {
+                        updated.fold(
+                            {
+                                modelSettings = it
+                                refreshModelButton()
+                                status.text = "已更新 DSH " + setting.label
+                            },
+                            { showMessage("设置失败", it.message ?: "DSH 拒绝了该配置") }
+                        )
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun refreshModelButton() {
+        val client = RuntimeServiceRegistry.activeClient ?: return
+        val adapter = AcpModelAdapter(client)
+        val model = adapter.selectedModel(modelSettings) ?: "模型"
+        val reasoning = adapter.selectedReasoningEffort(modelSettings)
+        modelButton?.text = if (reasoning == null) model else "$model · $reasoning"
     }
 
     private fun workspaceContext(): Triple<java.io.File, java.io.File, LocalRuntimeManifest>? {
@@ -508,12 +626,15 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             try {
                 val created = client.createSession(workspace.canonicalPath)
                 session = created
+                modelSettings = AcpModelAdapter(client).readSettings(created.configOptions)
                 updateSubscription = client.addSessionUpdateListener { params ->
                     if (params.optString("sessionId") == created.id) handleSessionUpdate(params)
                 }
                 main.post {
                     if (isFinishing || isDestroyed) return@post
                     status.text = "● 本机 DSH 已连接 · 会话 ${created.id.take(8)}"
+                    modelButton?.isEnabled = modelSettings.isNotEmpty()
+                    refreshModelButton()
                     if (activeTab == TAB_CHAT) {
                         messages.removeAllViews()
                         addMessage("系统", "本机 DSH 会话已就绪。模型和推理强度由 DSH 的 ACP 配置目录提供。", false)
@@ -651,10 +772,11 @@ class NativeWorkbenchActivity : AppCompatActivity() {
 
     companion object {
         private const val TAB_CHAT = 0
-        private const val TAB_TERMINAL = 1
-        private const val TAB_FILES = 2
-        private const val TAB_GIT = 3
-        private const val TAB_APPROVALS = 4
+        private const val TAB_TASKS = 1
+        private const val TAB_TERMINAL = 2
+        private const val TAB_FILES = 3
+        private const val TAB_GIT = 4
+        private const val TAB_APPROVALS = 5
         private const val COLOR_BG = 0xff0b1020.toInt()
         private const val COLOR_PANEL = 0xff151e30.toInt()
         private const val COLOR_TEXT = 0xfff3f6ff.toInt()
