@@ -305,7 +305,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             hint = "例如：git status --short"
             setTextColor(COLOR_TEXT)
             setHintTextColor(COLOR_MUTED)
-            singleLine = true
+            isSingleLine = true
             background = rounded(COLOR_PANEL, 12)
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
@@ -353,6 +353,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             return
         }
         var directory = ""
+        var refreshFiles: () -> Unit = {}
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val heading = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -391,12 +392,12 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val listScroll = ScrollView(this).apply { addView(list) }
         panel.addView(listScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
-        fun refreshFiles() {
+        refreshFiles = refresh@{
             path.text = if (directory.isEmpty()) workspace.name else workspace.name + "/" + directory
             list.removeAllViews()
             val entries = runCatching { files.list(directory) }.getOrElse {
                 list.addView(TextView(this).apply { text = it.message; setTextColor(COLOR_MUTED) })
-                return
+                return@refresh
             }
             if (entries.isEmpty()) {
                 list.addView(TextView(this).apply {
