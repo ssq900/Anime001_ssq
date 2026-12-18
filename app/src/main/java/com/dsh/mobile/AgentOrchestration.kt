@@ -52,6 +52,7 @@ class AgentToolBroker {
         }
         val tool = tools[invocation.toolName] ?: return ToolExecutionResult.Rejected("Tool is not allowlisted")
         if (tool.descriptor.requiredApproval) {
+            require(pending.size < MAX_PENDING_APPROVALS) { "Too many pending approvals" }
             val approval = PendingToolApproval(invocation, tool.descriptor, "This action has ${tool.descriptor.risk.name.lowercase()} risk")
             pending[invocation.id] = approval
             return ToolExecutionResult.NeedsApproval(approval)
@@ -61,6 +62,7 @@ class AgentToolBroker {
 
     @Synchronized fun decide(invocationId: String, decision: ApprovalDecision): ToolExecutionResult {
         val approval = pending.remove(invocationId) ?: return ToolExecutionResult.Rejected("Approval is missing, expired, or already consumed")
+        rememberConsumed(invocationId)
         if (System.currentTimeMillis() - approval.invocation.createdAtEpochMillis !in 0..APPROVAL_TTL_MILLIS) {
             return ToolExecutionResult.Rejected("Approval expired")
         }
