@@ -177,3 +177,10 @@ AcpAgentScheduler 已从单步骤串行调度升级为有界并行 DAG 调度：
 - 任务 AES-GCM 编解码设置 1 MiB 明文上限和对应密文封套上限；超限输入在加密/解密入口直接拒绝。
 - 这些限制是资源保护措施，不代表 ACP 对端或 Android 进程具有完整资源隔离；真实 runtime 仍需单独限制 CPU、磁盘、网络和子进程。
 - 最新合并提交 `8c4b81558c97a1a3e9e2aad2db8e7ebd120a81b1` 的 Standard API 24+ 与 Tailscale API 26+ CI job 均已成功；Tailscale job 已从固定上游源码构建官方 AAR，并完成 Tailscale flavor APK 构建与产物上传。
+
+## 2026-12-18 用户可配置资源上限与任务恢复
+
+- Agent 单步骤输出默认 64 Ki 字符，可在原生工作台设置中调整至 4 Ki–1 Mi 字符。
+- AES-GCM 任务正文默认 1 MiB，可在设置中调整为 1–16 MiB。新建存储实例按当前配置执行写入上限；读取仍允许历史任务（最大支持 16 MiB），避免降低限制后旧任务无法恢复。
+- 任务记录增加加密保存的 workspace canonical path。仅当当前工作区与记录绑定路径一致且任务仍有可恢复步骤时显示恢复入口。
+- 终端/Git 增加当前分支、最近提交、暂存 Diff 和取消暂存；写操作仍需逐次确认。
