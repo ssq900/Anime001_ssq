@@ -122,4 +122,4 @@ DSH Go 的公开实现可用于理解本机 PRoot/Ubuntu/Node 生命周期和本
 - 已加入 `SecureZipExtractor`：仅解压到全新 staging 目录，拒绝路径穿越、绝对路径、重复条目和覆盖，并限制条目数及累计解压字节数；失败清理 staging。不会信任 ZIP 权限位。
 - 已加入 `LocalRuntimeActivation`：使用同一文件系统内的原子目录移动和原子版本指针，保留上一版本并支持回滚；只激活 staging 下经校验的目录。
 - 当前仍没有可信、可复现并可合法分发的 arm64-v8a rootfs + PRoot + Node.js + DSH runtime bundle，也没有正式签名公钥；因此还不能真正安装或启动本机 DSH。
-- 尚未实现 Android 前台服务进程托管、PRoot/Node/DSH 启动与健康检查、真实 ACP/MCP subprocess transport 和 DSH session API。\n- Agent 内核目前没有接入真实模型规划器、MCP server、shell/browser/workspace 执行器或任务持久化；尚不能对用户承诺“自主开发 Agent”已可用。\n- 原生会话/终端/文件/Git/审批 UI 与本机/远程统一路由界面仍未完成。上述内容仍是后续阶段，不可标记为已完成。
+- 已加入 `LocalRuntimeProcessHost` 的受限进程启动基础：只执行签名清单白名单中的可执行文件，使用参数数组而非 shell 字符串，设置独立 HOME/TMPDIR，收集 stdout/stderr，并等待指定 loopback TCP 端口可连接后报告启动成功；停止时先发出正常终止信号，再在宽限期后强制结束。该类目前没有接入真实 DSH 启动参数，也没有 Android 前台服务、崩溃恢复或持久化；端口探测不能证明子进程没有同时监听局域网地址，因此在上游服务端绑定策略得到确认前，不应将其暴露给不可信网络。\n- 尚未实现 Android 前台服务进程托管、PRoot/Node/DSH 的真实启动参数与端到端健康检查、真实 ACP/MCP subprocess transport 和 DSH session API。\n- Agent 内核目前没有接入真实模型规划器、MCP server、shell/browser/workspace 执行器或任务持久化；尚不能对用户承诺“自主开发 Agent”已可用。\n- 原生会话/终端/文件/Git/审批 UI 与本机/远程统一路由界面仍未完成。上述内容仍是后续阶段，不可标记为已完成。
