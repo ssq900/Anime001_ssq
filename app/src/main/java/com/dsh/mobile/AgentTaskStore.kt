@@ -14,7 +14,17 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
     null,
     DATABASE_VERSION
 ) {
-    private val payloadCipher = TaskPayloadCipher(AndroidKeystoreTaskKeyProvider())
+    private val keyProvider = AndroidKeystoreTaskKeyProvider()
+    private val payloadCipher = TaskPayloadCipher(
+        keyProvider,
+        AgentResourceSettings(context).snapshot().maxTaskPayloadBytes
+    )
+    // Legacy v1 rows predate the user-configurable write limit. Migration must
+    // preserve every payload within the format's historical 16 MiB envelope.
+    private val migrationCipher = TaskPayloadCipher(
+        keyProvider,
+        AgentResourceLimits.MAX_TASK_PAYLOAD_BYTES
+    )
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -49,12 +59,14 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
     }
 
     @Synchronized
-    fun recent(limit: Int = 50): List<AgentTask> {
-        require(limit in 1..500)
+    fun recent(limit: Int = 10): List<AgentTask> {
+        require(limit > 0)
+        // Bound bulk decryption/memory use even if a caller requests more.
+        val boundedLimit = limit.coerceAtMost(10)
         val tasks = ArrayList<AgentTask>()
         readableDatabase.query(
             TABLE, arrayOf("task_id", "payload_encrypted"), null, null, null, null,
-            "updated_at DESC", limit.toString()
+            "updated_at DESC", boundedLimit.toString()
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 tasks += decode(cursor.getString(0), cursor.getBlob(1))
@@ -95,7 +107,7 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
                 val values = ContentValues().apply {
                     put("goal", "")
                     put("payload", "")
-                    put("payload_encrypted", payloadCipher.encrypt(taskId, payload))
+                    put("payload_encrypted", migrationCipher.encrypt(taskId, payload))
                 }
                 check(db.update(TABLE, values, "task_id = ?", arrayOf(taskId)) == 1) {
                     "Unable to migrate encrypted task payload"
@@ -127,6 +139,7 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
             .put("status", task.status.name)
             .put("createdAtEpochMillis", task.createdAtEpochMillis)
             .put("updatedAtEpochMillis", task.updatedAtEpochMillis)
+            .put("workspacePath", task.workspacePath ?: JSONObject.NULL)
             .put("steps", steps)
     }
 
@@ -160,7 +173,8 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
             status = AgentTaskStatus.valueOf(json.getString("status")),
             steps = steps,
             createdAtEpochMillis = json.getLong("createdAtEpochMillis"),
-            updatedAtEpochMillis = json.getLong("updatedAtEpochMillis")
+            updatedAtEpochMillis = json.getLong("updatedAtEpochMillis"),
+            workspacePath = json.opt("workspacePath").takeUnless { it == null || it == JSONObject.NULL } as? String
         )
     }
 

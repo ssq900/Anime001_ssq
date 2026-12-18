@@ -11,7 +11,7 @@ data class AgentStep(val id: String = UUID.randomUUID().toString(), val role: Ag
     init { require(title.isNotBlank() && instruction.isNotBlank()); require(attempts >= 0) }
 }
 
-data class AgentTask(val id: String = UUID.randomUUID().toString(), val goal: String, val status: AgentTaskStatus = AgentTaskStatus.DRAFT, val steps: List<AgentStep> = emptyList(), val createdAtEpochMillis: Long = System.currentTimeMillis(), val updatedAtEpochMillis: Long = createdAtEpochMillis) { init { require(goal.isNotBlank()) } }
+data class AgentTask(val id: String = UUID.randomUUID().toString(), val goal: String, val status: AgentTaskStatus = AgentTaskStatus.DRAFT, val steps: List<AgentStep> = emptyList(), val createdAtEpochMillis: Long = System.currentTimeMillis(), val updatedAtEpochMillis: Long = createdAtEpochMillis, val workspacePath: String? = null) { init { require(goal.isNotBlank()) } }
 
 data class ToolDescriptor(val name: String, val description: String, val risk: ToolRisk, val requiredApproval: Boolean = risk != ToolRisk.READ_ONLY) {
     init {
@@ -152,4 +152,20 @@ object AgentTaskReducer {
         return steps.all { visit(it.id) }
     }
     private fun now() = System.currentTimeMillis()
+}
+
+object AgentTaskRecoveryPolicy {
+    fun canResume(task: AgentTask, workspace: java.io.File, maxAttemptsPerStep: Int = 2): Boolean {
+        if (task.status != AgentTaskStatus.PLANNED && task.status != AgentTaskStatus.RUNNING) return false
+        val savedPath = task.workspacePath ?: return false
+        val currentPath = runCatching { workspace.canonicalPath }.getOrNull() ?: return false
+        if (runCatching { java.io.File(savedPath).canonicalPath }.getOrNull() != currentPath) return false
+        return task.steps.any { step ->
+            (step.status == AgentStepStatus.PENDING || step.status == AgentStepStatus.RUNNING ||
+                (step.status == AgentStepStatus.FAILED && step.attempts < maxAttemptsPerStep)) &&
+                step.dependencies.all { dependencyId ->
+                    task.steps.firstOrNull { it.id == dependencyId }?.status == AgentStepStatus.SUCCEEDED
+                }
+        }
+    }
 }

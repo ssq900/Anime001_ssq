@@ -48,3 +48,10 @@ When these contracts exist, the native client should render the server-provided 
 4. **Extensibility (bridge v3):** skills/MCP/plugin catalogue, scoped authorization and health checks.
 5. **Parallel workflows (bridge v4):** project grouping, concurrent threads and automation review queue.
 
+
+## Configurable resource limits and task recovery
+
+- Native Settings exposes the ACP step-output cap (4 Ki to 1 Mi characters) and encrypted task-payload cap (1 to 16 MiB). Defaults are 64 Ki characters and 1 MiB.
+- Limits are snapshotted when a scheduler or task store is created. Running work is not resized mid-flight; new instances use saved values.
+- Recovery is offered only for PLANNED/RUNNING tasks saved with a workspace path matching the currently selected canonical workspace. ACP session resume is attempted first; otherwise a fresh session is created for the unfinished step. Older records without workspace binding are not auto-resumed.
+- Terminal commands remain direct allowlisted executable invocations (not a shell). Git exposes branch/recent history and staged diff/unstage; stage and commit remain explicitly approved.

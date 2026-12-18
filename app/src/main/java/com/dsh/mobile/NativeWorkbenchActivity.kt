@@ -6,11 +6,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.text.InputType
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -25,6 +27,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val agentWorker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+    private val resourceSettings by lazy { AgentResourceSettings(applicationContext) }
+    private val tabButtons = mutableListOf<Button>()
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
     private lateinit var messages: LinearLayout
@@ -80,20 +84,26 @@ class NativeWorkbenchActivity : AppCompatActivity() {
 
         val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = rounded(COLOR_PANEL, 12)
-            setPadding(dp(3), dp(3), dp(3), dp(3))
+            background = rounded(COLOR_PANEL, 14)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
         }
-        listOf("聊天", "任务", "终端", "文件", "Git", "审批").forEachIndexed { index, label ->
-            tabs.addView(Button(this).apply {
-                text = label
-                textSize = 11f
-                isAllCaps = false
+        tabButtons.clear()
+        listOf("聊天", "任务", "终端", "文件", "Git", "审批", "设置").forEachIndexed { index, label ->
+            val tabButton = Button(this).apply {
+                text = label; textSize = 12f; isAllCaps = false
                 setTextColor(COLOR_TEXT)
-                setBackgroundColor(Color.TRANSPARENT)
+                background = rounded(if (index == activeTab) COLOR_ACCENT else Color.TRANSPARENT, 10)
+                minWidth = dp(58); setPadding(dp(10), 0, dp(10), 0)
                 setOnClickListener { showTab(index) }
-            }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            }
+            tabButtons += tabButton
+            tabs.addView(tabButton, LinearLayout.LayoutParams(-2, dp(42)).apply { marginEnd = dp(4) })
         }
-        root.addView(tabs)
+        root.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+            addView(tabs)
+        })
 
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -105,6 +115,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
 
     private fun showTab(tab: Int) {
         activeTab = tab
+        tabButtons.forEachIndexed { index, button -> button.background = rounded(if (index == tab) COLOR_ACCENT else Color.TRANSPARENT, 10) }
         content.removeAllViews()
         when (tab) {
             TAB_CHAT -> buildChat()
@@ -113,6 +124,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             TAB_FILES -> buildFiles()
             TAB_GIT -> buildGit()
             TAB_APPROVALS -> buildApprovals()
+            TAB_SETTINGS -> buildSettings()
         }
     }
 
@@ -239,6 +251,18 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     setPadding(dp(4), dp(3), 0, dp(3))
                 })
             }
+            val selectedWorkspace = RuntimeServiceRegistry.activeWorkspace
+            if (selectedWorkspace != null && AgentTaskRecoveryPolicy.canResume(task, selectedWorkspace)) {
+                card.addView(Button(this).apply {
+                    text = "恢复此任务"; isAllCaps = false
+                    setOnClickListener { resumeAgentTask(task.id) }
+                }, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(8) })
+            } else if (task.status == AgentTaskStatus.RUNNING || task.status == AgentTaskStatus.PLANNED) {
+                card.addView(TextView(this).apply {
+                    text = "此任务无法在当前工作区自动恢复（旧记录或工作区不匹配）"
+                    textSize = 11f; setTextColor(COLOR_MUTED); setPadding(0, dp(6), 0, 0)
+                })
+            }
             content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
     }
@@ -262,7 +286,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         agentWorker.execute {
             val store = AgentTaskStore(applicationContext)
             try {
-                val task = AcpTaskPlanner(client).plan(goal, workspace)
+                val task = AcpTaskPlanner(client).plan(goal, workspace).copy(workspacePath = workspace.canonicalPath)
                 store.save(task)
                 main.post {
                     if (!isFinishing && !isDestroyed) {
@@ -273,6 +297,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 val scheduler = AcpAgentScheduler(
                     client = client,
                     store = store,
+                    maxStepOutputChars = resourceSettings.snapshot().maxStepOutputChars,
                     onTaskChanged = { changed ->
                         main.post {
                             if (!isFinishing && !isDestroyed) {
@@ -305,6 +330,51 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             } finally {
                 store.close()
             }
+        }
+    }
+
+    private fun resumeAgentTask(taskId: String) {
+        if (activeTaskScheduler != null) { status.text = "已有 Agent 任务正在运行"; return }
+        val client = RuntimeServiceRegistry.activeClient
+        val workspace = RuntimeServiceRegistry.activeWorkspace
+        if (client == null || workspace == null) {
+            showMessage("无法恢复任务", "请先启动本机 DSH 运行时并选择原工作区。")
+            return
+        }
+        status.text = "正在恢复 Agent 任务…"
+        agentWorker.execute {
+            val store = AgentTaskStore(applicationContext)
+            try {
+                val saved = store.find(taskId) ?: error("任务记录不存在")
+                check(AgentTaskRecoveryPolicy.canResume(saved, workspace)) { "工作区不匹配或任务已不可恢复" }
+                val scheduler = AcpAgentScheduler(client = client, store = store,
+                    maxStepOutputChars = resourceSettings.snapshot().maxStepOutputChars,
+                    onTaskChanged = { changed ->
+                        main.post {
+                            if (!isFinishing && !isDestroyed) {
+                                status.text = "恢复任务 · ${changed.status} · ${changed.steps.count { it.status == AgentStepStatus.SUCCEEDED }}/${changed.steps.size}"
+                                if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                            }
+                        }
+                    })
+                activeTaskScheduler = scheduler
+                val result = scheduler.execute(saved, workspace)
+                activeTaskScheduler = null
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "任务恢复结束 · ${result.status}"
+                        if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                    }
+                }
+            } catch (failure: Exception) {
+                activeTaskScheduler = null
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "恢复失败：${failure.message ?: "未知错误"}"
+                        if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                    }
+                }
+            } finally { store.close() }
         }
     }
 
@@ -565,15 +635,42 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             setOnClickListener { runGit("工作区 Diff") { git.diff() } }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
         buttons.addView(Button(this).apply {
-            text = "暂存全部"
-            isAllCaps = false
+            text = "暂存全部"; isAllCaps = false
             setOnClickListener {
                 confirmLocalAction("暂存所有变更", "执行 git add -A，将工作区全部变更加入暂存区。") {
                     runGit("暂存结果") { git.stageAll(approved = true) }
                 }
             }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        buttons.addView(Button(this).apply {
+            text = "暂存 Diff"; isAllCaps = false
+            setOnClickListener { runGit("已暂存 Diff") { git.stagedDiff() } }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
         panel.addView(buttons)
+        val historyButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        historyButtons.addView(Button(this).apply {
+            text = "取消暂存"; isAllCaps = false
+            setOnClickListener {
+                confirmLocalAction("取消全部暂存", "执行 git reset HEAD -- .，只取消暂存，不删除工作区文件。") {
+                    runGit("取消暂存结果") { git.unstageAll(approved = true) }
+                }
+            }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        historyButtons.addView(Button(this).apply {
+            text = "分支与提交"; isAllCaps = false
+            setOnClickListener {
+                runGit("当前分支与最近提交") {
+                    val branchResult = git.currentBranch()
+                    val commits = git.recentCommits()
+                    WorkspaceCommandResult(branchResult.command + commits.command,
+                        if (branchResult.exitCode == 0) commits.exitCode else branchResult.exitCode,
+                        "当前分支：${branchResult.output.trim()}\n\n最近提交：\n${commits.output}",
+                        branchResult.timedOut || commits.timedOut,
+                        branchResult.outputTruncated || commits.outputTruncated)
+                }
+            }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        panel.addView(historyButtons)
         panel.addView(Button(this).apply {
             text = "提交暂存变更"
             isAllCaps = false
@@ -607,6 +704,71 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private fun showMessage(title: String, message: String) {
         if (isFinishing || isDestroyed) return
         AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("确定", null).show()
+    }
+
+    private fun buildSettings() {
+        val limits = resourceSettings.snapshot()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = rounded(COLOR_PANEL, 16)
+        }
+        panel.addView(TextView(this).apply {
+            text = "Agent 资源管理"; textSize = 18f; setTextColor(COLOR_TEXT); setTypeface(null, Typeface.BOLD)
+        })
+        panel.addView(TextView(this).apply {
+            text = "限制用于保护设备内存和存储。运行中的任务保持启动时配置，新任务使用保存后的数值。"
+            textSize = 12f; setTextColor(COLOR_MUTED); setPadding(0, dp(8), 0, dp(14))
+        })
+        panel.addView(TextView(this).apply { text = "单步骤输出上限"; textSize = 14f; setTextColor(COLOR_TEXT); setTypeface(null, Typeface.BOLD) })
+        panel.addView(TextView(this).apply {
+            text = "${limits.maxStepOutputChars} 字符 · 范围 4,096–1,048,576"
+            textSize = 12f; setTextColor(COLOR_MUTED); setPadding(0, dp(4), 0, dp(6))
+        })
+        panel.addView(Button(this).apply {
+            text = "调整输出上限"; isAllCaps = false
+            setOnClickListener {
+                showResourceLimitEditor("单步骤输出上限", resourceSettings.snapshot().maxStepOutputChars,
+                    AgentResourceLimits.MIN_STEP_OUTPUT_CHARS, AgentResourceLimits.MAX_STEP_OUTPUT_CHARS, "字符"
+                ) { value -> resourceSettings.update(maxStepOutputChars = value) }
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        panel.addView(View(this).apply { setBackgroundColor(0xff2a3548.toInt()) },
+            LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(14); bottomMargin = dp(14) })
+        panel.addView(TextView(this).apply { text = "AES-GCM 任务正文上限"; textSize = 14f; setTextColor(COLOR_TEXT); setTypeface(null, Typeface.BOLD) })
+        panel.addView(TextView(this).apply {
+            text = "${limits.maxTaskPayloadBytes / (1024 * 1024)} MiB · 范围 1–16 MiB"
+            textSize = 12f; setTextColor(COLOR_MUTED); setPadding(0, dp(4), 0, dp(6))
+        })
+        panel.addView(Button(this).apply {
+            text = "调整任务正文上限"; isAllCaps = false
+            setOnClickListener {
+                showResourceLimitEditor("AES-GCM 任务正文上限",
+                    resourceSettings.snapshot().maxTaskPayloadBytes / (1024 * 1024), 1, 16, "MiB"
+                ) { value -> resourceSettings.update(maxTaskPayloadBytes = value * 1024 * 1024) }
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        panel.addView(TextView(this).apply {
+            text = "降低上限不会删除历史任务；已保存的较大记录仍可在 16 MiB 支持范围内读取。"
+            textSize = 11f; setTextColor(COLOR_MUTED); setPadding(0, dp(14), 0, 0)
+        })
+        content.addView(ScrollView(this).apply { addView(panel) }, LinearLayout.LayoutParams(-1, -1))
+    }
+
+    private fun showResourceLimitEditor(title: String, currentValue: Int, minimum: Int, maximum: Int,
+        suffix: String, onSave: (Int) -> AgentResourceLimits) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(currentValue.toString()); setSelection(text.length); hint = "$minimum–$maximum"
+        }
+        AlertDialog.Builder(this).setTitle(title).setMessage("请输入 $minimum–$maximum $suffix").setView(input)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("保存") { _, _ ->
+                val value = input.text.toString().toIntOrNull()
+                if (value == null || value !in minimum..maximum) showMessage("数值无效", "请输入 $minimum–$maximum 之间的整数。")
+                else runCatching { onSave(value) }.onSuccess {
+                    status.text = "资源限制已保存"; showTab(TAB_SETTINGS)
+                }.onFailure { showMessage("保存失败", it.message ?: "无法保存设置") }
+            }.show()
     }
 
     private fun buildApprovals() {
@@ -887,9 +1049,11 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         private const val TAB_FILES = 3
         private const val TAB_GIT = 4
         private const val TAB_APPROVALS = 5
+        private const val TAB_SETTINGS = 6
         private const val COLOR_BG = 0xff0b1020.toInt()
         private const val COLOR_PANEL = 0xff151e30.toInt()
         private const val COLOR_TEXT = 0xfff3f6ff.toInt()
         private const val COLOR_MUTED = 0xff9aa8bd.toInt()
+        private const val COLOR_ACCENT = 0xff3978f6.toInt()
     }
 }

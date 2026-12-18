@@ -22,7 +22,8 @@ class AcpAgentScheduler(
     private val store: AgentTaskStore? = null,
     private val maxAttemptsPerStep: Int = 2,
     private val onTaskChanged: (AgentTask) -> Unit = {},
-    private val maxParallelSteps: Int = DEFAULT_MAX_PARALLEL_STEPS
+    private val maxParallelSteps: Int = DEFAULT_MAX_PARALLEL_STEPS,
+    private val maxStepOutputChars: Int = AgentResourceLimits.DEFAULT_MAX_STEP_OUTPUT_CHARS
 ) {
     private data class StepResult(
         val stepId: String,
@@ -39,6 +40,7 @@ class AcpAgentScheduler(
     init {
         require(maxAttemptsPerStep in 1..5)
         require(maxParallelSteps in 1..MAX_PARALLEL_STEPS)
+        require(maxStepOutputChars in AgentResourceLimits.MIN_STEP_OUTPUT_CHARS..AgentResourceLimits.MAX_STEP_OUTPUT_CHARS)
     }
 
     fun execute(task: AgentTask, workspace: File): AgentTask {
@@ -268,13 +270,19 @@ class AcpAgentScheduler(
         if (resumed != null) onSessionCreated(session.id)
 
         val output = StringBuilder()
+        var outputTruncated = false
         val listener = client.addSessionUpdateListener { params ->
             if (params.optString("sessionId") == session.id) {
                 val update = params.optJSONObject("update") ?: JSONObject()
                 if (update.optString("sessionUpdate") == "agent_message_chunk") {
                     val content = update.optJSONObject("content")
                     if (content?.optString("type") == "text") {
-                        synchronized(output) { output.append(content.optString("text")) }
+                        synchronized(output) {
+                            val chunk = content.optString("text")
+                            val remaining = maxStepOutputChars - output.length
+                            if (chunk.length > remaining) outputTruncated = true
+                            if (remaining > 0) output.append(chunk.take(remaining))
+                        }
                     }
                 }
             }
@@ -307,7 +315,11 @@ class AcpAgentScheduler(
             }
             val response = client.prompt(session.id, prompt)
             check(response.optString("stopReason") != "cancelled") { "DSH cancelled the agent step" }
-            val result = synchronized(output) { output.toString().trim() }
+            val result = synchronized(output) {
+                output.toString().trim().let { value ->
+                    if (outputTruncated) value + "\n\n[Output truncated at $maxStepOutputChars characters.]" else value
+                }
+            }
             check(result.isNotEmpty()) { "DSH ACP completed without an assistant message" }
             return result
         } finally {
@@ -332,5 +344,6 @@ class AcpAgentScheduler(
         )
         const val DEFAULT_MAX_PARALLEL_STEPS = 3
         const val MAX_PARALLEL_STEPS = 8
+        const val MAX_STEP_OUTPUT_CHARS = 64 * 1024
     }
 }
