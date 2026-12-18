@@ -95,7 +95,7 @@ class OfficialDshRuntimeManifestTest {
 
     private fun manifestJson(rawKey: ByteArray): String {
         val keyId = java.security.MessageDigest.getInstance("SHA-256")
-            .digest(rawKey).take(8).joinToString("") { "%02x".format(it) }
+            .digest(rawKey).take(8).joinToString("") { "%02x".format(it.toInt() and 0xff) }
         val baseSha = "a".repeat(64)
         val harnessSha = "b".repeat(64)
         fun asset(file: String, sha: String) = JSONObject()
