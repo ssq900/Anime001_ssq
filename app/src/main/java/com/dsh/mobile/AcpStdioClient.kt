@@ -11,7 +11,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicLong\nimport java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * ACP v1 client for a DSH process whose stdin/stdout are dedicated to NDJSON.
@@ -33,7 +34,10 @@ class AcpStdioClient(
     private val writeLock = Any()
     private val output = BufferedOutputStream(process.outputStream)
     @Volatile private var closed = false
-    @Volatile private var terminalFailure: Throwable? = null\n    private val sessionUpdateListeners = CopyOnWriteArrayList<(JSONObject) -> Unit>().apply { add(onSessionUpdate) }\n\n    override val isAlive: Boolean get() = !closed && process.isAlive
+    @Volatile private var terminalFailure: Throwable? = null
+    private val sessionUpdateListeners = CopyOnWriteArrayList<(JSONObject) -> Unit>().apply { add(onSessionUpdate) }
+
+    override val isAlive: Boolean get() = !closed && process.isAlive
 
     private val stdoutThread = Thread({ readProtocol(process.inputStream) }, "dsh-acp-stdout").apply {
         isDaemon = true
