@@ -52,7 +52,7 @@ class ExecutionHostRegistry(\n    private val apiLevel: Int = Build.VERSION.SDK_
     @Synchronized fun add(host: ExecutionHost) {
         require(host.id.isNotBlank() && host.displayName.isNotBlank())
         if (host is ExecutionHost.Local) {
-            require(HostCompatibility.supportsLocal(apiLevel, abi)) { "Local runtime is not supported on this device" }
+            require(HostCompatibility.supportsLocal(apiLevel, abi)) { "Local runtime is not supported on this device" }\n            require(host.abi == abi) { "Local runtime ABI does not match this device" }
         }
         hosts[host.id] = host
         if (activeHostId == null) activeHostId = host.id
