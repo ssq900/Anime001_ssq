@@ -73,7 +73,7 @@ class ExecutionHostRegistry(\n    private val apiLevel: Int = Build.VERSION.SDK_
 
     @Synchronized fun all(): List<ExecutionHost> = hosts.values.toList()
 
-    @Synchronized fun requireMode(mode: HostMode, apiLevel: Int = Build.VERSION.SDK_INT, abi: String = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()) {
+    @Synchronized fun requireMode(mode: HostMode) {
         require(mode in HostCompatibility.supportedModes(apiLevel, abi)) { "Execution mode is not supported on this device" }
         when (mode) {
             HostMode.LOCAL -> require(hosts.values.any { it is ExecutionHost.Local }) { "No local runtime is installed" }
