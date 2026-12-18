@@ -11,7 +11,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicLong\nimport java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * ACP v1 client for a DSH process whose stdin/stdout are dedicated to NDJSON.
@@ -33,7 +33,7 @@ class AcpStdioClient(
     private val writeLock = Any()
     private val output = BufferedOutputStream(process.outputStream)
     @Volatile private var closed = false
-    @Volatile private var terminalFailure: Throwable? = null\n\n    override val isAlive: Boolean get() = !closed && process.isAlive
+    @Volatile private var terminalFailure: Throwable? = null\n    private val sessionUpdateListeners = CopyOnWriteArrayList<(JSONObject) -> Unit>().apply { add(onSessionUpdate) }\n\n    override val isAlive: Boolean get() = !closed && process.isAlive
 
     private val stdoutThread = Thread({ readProtocol(process.inputStream) }, "dsh-acp-stdout").apply {
         isDaemon = true
@@ -197,7 +197,7 @@ class AcpStdioClient(
 
     private fun dispatchNotification(method: String, params: JSONObject) {
         when (method) {
-            "session/update" -> runCatching { onSessionUpdate(params) }
+            "session/update" -> sessionUpdateListeners.forEach { listener -> runCatching { listener(params) } }
             else -> Unit // Unknown extension notifications are intentionally ignored.
         }
     }
