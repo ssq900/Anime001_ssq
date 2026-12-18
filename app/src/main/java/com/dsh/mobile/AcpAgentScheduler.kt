@@ -268,6 +268,7 @@ class AcpAgentScheduler(
         if (resumed != null) onSessionCreated(session.id)
 
         val output = StringBuilder()
+        var outputTruncated = false
         val listener = client.addSessionUpdateListener { params ->
             if (params.optString("sessionId") == session.id) {
                 val update = params.optJSONObject("update") ?: JSONObject()
@@ -277,6 +278,7 @@ class AcpAgentScheduler(
                         synchronized(output) {
                             val chunk = content.optString("text")
                             val remaining = MAX_STEP_OUTPUT_CHARS - output.length
+                            if (chunk.length > remaining) outputTruncated = true
                             if (remaining > 0) output.append(chunk.take(remaining))
                         }
                     }
