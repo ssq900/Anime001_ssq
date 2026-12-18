@@ -693,8 +693,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     private fun refreshModelButton() {
-        val model = AcpModelAdapter.selectedModel(modelSettings) ?: "DSH 默认模型"
-        val effort = AcpModelAdapter.selectedReasoningEffort(modelSettings) ?: "默认推理"
+        val model = AcpModelAdapter(RuntimeServiceRegistry.activeClient ?: return).selectedModel(modelSettings) ?: "DSH 默认模型"
+        val effort = AcpModelAdapter(RuntimeServiceRegistry.activeClient ?: return).selectedReasoningEffort(modelSettings) ?: "默认推理"
         modelButton?.text = "模型设置 · $model · $effort"
     }
 
