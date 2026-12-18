@@ -37,6 +37,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private var modelSettings: List<ModelSetting> = emptyList()
     private var modelButton: Button? = null
     private var activeTab = TAB_CHAT
+    @Volatile private var activeTaskScheduler: AcpAgentScheduler? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -190,8 +191,24 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             }
         }
         content.addView(create, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        activeTaskScheduler?.let { scheduler ->
+            content.addView(Button(this).apply {
+                text = "取消当前 Agent 任务"
+                isAllCaps = false
+                setOnClickListener {
+                    scheduler.cancel()
+                    status.text = "已请求取消当前 Agent 任务…"
+                }
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        }
         val store = AgentTaskStore(applicationContext)
-        val tasks = runCatching { store.recent(50) }.getOrDefault(emptyList())
+        val tasks = try {
+            store.recent(50)
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            store.close()
+        }
         if (tasks.isEmpty()) {
             showUnavailable("暂无 Agent 任务", "创建任务后，DSH 会先规划多角色依赖图，再逐步执行并保存进度。")
             return
@@ -231,6 +248,10 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             status.text = "任务描述不能为空，且不能超过 4000 个字符"
             return
         }
+        if (activeTaskScheduler != null) {
+            status.text = "当前已有 Agent 任务运行，请先等待或取消"
+            return
+        }
         val client = RuntimeServiceRegistry.activeClient
         val workspace = RuntimeServiceRegistry.activeWorkspace
         if (client == null || workspace == null) {
@@ -261,7 +282,12 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         }
                     }
                 )
+                activeTaskScheduler = scheduler
+                main.post {
+                    if (!isFinishing && !isDestroyed && activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                }
                 val result = scheduler.execute(task, workspace)
+                activeTaskScheduler = null
                 main.post {
                     if (!isFinishing && !isDestroyed) {
                         status.text = "Agent 任务结束 · ${result.status}"
@@ -269,6 +295,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     }
                 }
             } catch (failure: Exception) {
+                activeTaskScheduler = null
                 main.post {
                     if (!isFinishing && !isDestroyed) {
                         status.text = "Agent 任务失败：${failure.message ?: "未知错误"}"
