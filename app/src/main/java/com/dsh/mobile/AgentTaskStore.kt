@@ -14,7 +14,10 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
     null,
     DATABASE_VERSION
 ) {
-    private val payloadCipher = TaskPayloadCipher(AndroidKeystoreTaskKeyProvider())
+    private val payloadCipher = TaskPayloadCipher(
+        AndroidKeystoreTaskKeyProvider(),
+        AgentResourceSettings(context).snapshot().maxTaskPayloadBytes
+    )
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
