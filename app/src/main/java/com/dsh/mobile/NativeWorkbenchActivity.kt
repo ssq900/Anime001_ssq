@@ -1,0 +1,895 @@
+package com.dsh.mobile
+
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import java.io.Closeable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** Native chat and approval surface backed by the real DSH ACP transport. */
+class NativeWorkbenchActivity : AppCompatActivity() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private val agentWorker = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var content: LinearLayout
+    private lateinit var status: TextView
+    private lateinit var messages: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var composer: EditText
+    private var session: AcpStdioClient.Session? = null
+    private var updateSubscription: Closeable? = null
+    private var assistantMessage: TextView? = null
+    private var approvalCount = 0
+    private var modelSettings: List<ModelSetting> = emptyList()
+    private var modelButton: Button? = null
+    private var activeTab = TAB_CHAT
+    @Volatile private var activeTaskScheduler: AcpAgentScheduler? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = COLOR_BG
+        window.navigationBarColor = COLOR_BG
+        buildInterface()
+        connectIfAvailable()
+    }
+
+    private fun buildInterface() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(8))
+            setBackgroundColor(COLOR_BG)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            text = "DSH Mobile"
+            textSize = 21f
+            setTextColor(COLOR_TEXT)
+            setTypeface(null, Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(Button(this).apply {
+            text = "返回"
+            setOnClickListener { finish() }
+        })
+        root.addView(header)
+
+        status = TextView(this).apply {
+            text = "正在检查本机 Agent 运行时…"
+            textSize = 12f
+            setTextColor(COLOR_MUTED)
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            background = rounded(COLOR_PANEL, 12)
+        }
+        root.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10); bottomMargin = dp(8) })
+
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(COLOR_PANEL, 12)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+        listOf("聊天", "任务", "终端", "文件", "Git", "审批").forEachIndexed { index, label ->
+            tabs.addView(Button(this).apply {
+                text = label
+                textSize = 11f
+                isAllCaps = false
+                setTextColor(COLOR_TEXT)
+                setBackgroundColor(Color.TRANSPARENT)
+                setOnClickListener { showTab(index) }
+            }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        }
+        root.addView(tabs)
+
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10) })
+        setContentView(root)
+        showTab(TAB_CHAT)
+    }
+
+    private fun showTab(tab: Int) {
+        activeTab = tab
+        content.removeAllViews()
+        when (tab) {
+            TAB_CHAT -> buildChat()
+            TAB_TASKS -> buildTasks()
+            TAB_TERMINAL -> buildTerminal()
+            TAB_FILES -> buildFiles()
+            TAB_GIT -> buildGit()
+            TAB_APPROVALS -> buildApprovals()
+        }
+    }
+
+    private fun buildChat() {
+        val modelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        modelButton = Button(this).apply {
+            text = "模型设置"
+            isAllCaps = false
+            isEnabled = modelSettings.isNotEmpty()
+            setOnClickListener { showModelSettings() }
+        }
+        modelRow.addView(modelButton, LinearLayout.LayoutParams(-1, dp(42)))
+        content.addView(modelRow)
+        scroll = ScrollView(this).apply { isFillViewport = true }
+        messages = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(2), dp(4), dp(2), dp(8))
+        }
+        scroll.addView(messages)
+        content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        composer = EditText(this).apply {
+            hint = "向 DSH Agent 发送消息…"
+            setTextColor(COLOR_TEXT)
+            setHintTextColor(COLOR_MUTED)
+            textSize = 14f
+            minLines = 1
+            maxLines = 4
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(COLOR_PANEL, 14)
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND) {
+                    sendMessage()
+                    true
+                } else false
+            }
+        }
+        row.addView(composer, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(Button(this).apply {
+            text = "发送"
+            isAllCaps = false
+            setOnClickListener { sendMessage() }
+        }, LinearLayout.LayoutParams(-2, dp(48)).apply { marginStart = dp(6) })
+        content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+
+        if (session == null) {
+            addMessage("系统", "本机 DSH 会话尚未连接。请先安装并验证本机运行时，然后启动前台运行服务。", false)
+        }
+    }
+
+    private fun buildTasks() {
+        val create = Button(this).apply {
+            text = "＋ 规划并执行多 Agent 任务"
+            isAllCaps = false
+            setOnClickListener {
+                val goalInput = EditText(this@NativeWorkbenchActivity).apply {
+                    hint = "描述你希望 Agent 完成的目标…"
+                    minLines = 3
+                    maxLines = 6
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                AlertDialog.Builder(this@NativeWorkbenchActivity)
+                    .setTitle("新建 Agent 任务")
+                    .setMessage("DSH 将先生成依赖任务图，再由不同角色的 Agent 按依赖顺序执行。")
+                    .setView(goalInput)
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("规划并执行") { _, _ ->
+                        startAgentTask(goalInput.text.toString().trim())
+                    }
+                    .show()
+            }
+        }
+        content.addView(create, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        activeTaskScheduler?.let { scheduler ->
+            content.addView(Button(this).apply {
+                text = "取消当前 Agent 任务"
+                isAllCaps = false
+                setOnClickListener {
+                    scheduler.cancel()
+                    status.text = "已请求取消当前 Agent 任务…"
+                }
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        }
+        val store = AgentTaskStore(applicationContext)
+        val tasks = try {
+            store.recent(50)
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            store.close()
+        }
+        if (tasks.isEmpty()) {
+            showUnavailable("暂无 Agent 任务", "创建任务后，DSH 会先规划多角色依赖图，再逐步执行并保存进度。")
+            return
+        }
+        tasks.forEach { task ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = rounded(COLOR_PANEL, 14)
+            }
+            card.addView(TextView(this).apply {
+                text = task.goal
+                textSize = 14f
+                setTextColor(COLOR_TEXT)
+                setTypeface(null, Typeface.BOLD)
+            })
+            card.addView(TextView(this).apply {
+                text = "${task.status} · ${task.steps.count { it.status == AgentStepStatus.SUCCEEDED }}/${task.steps.size} 步已完成"
+                textSize = 12f
+                setTextColor(COLOR_MUTED)
+                setPadding(0, dp(6), 0, dp(6))
+            })
+            task.steps.forEach { step ->
+                card.addView(TextView(this).apply {
+                    text = "• ${step.role}  ${step.title}  —  ${step.status}"
+                    textSize = 12f
+                    setTextColor(COLOR_TEXT)
+                    setPadding(dp(4), dp(3), 0, dp(3))
+                })
+            }
+            content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+    }
+
+    private fun startAgentTask(goal: String) {
+        if (goal.isBlank() || goal.length > 4_000) {
+            status.text = "任务描述不能为空，且不能超过 4000 个字符"
+            return
+        }
+        if (activeTaskScheduler != null) {
+            status.text = "当前已有 Agent 任务运行，请先等待或取消"
+            return
+        }
+        val client = RuntimeServiceRegistry.activeClient
+        val workspace = RuntimeServiceRegistry.activeWorkspace
+        if (client == null || workspace == null) {
+            status.text = "本机 DSH 未连接，无法规划或执行 Agent 任务"
+            return
+        }
+        status.text = "DSH 正在规划多 Agent 任务…"
+        agentWorker.execute {
+            val store = AgentTaskStore(applicationContext)
+            try {
+                val task = AcpTaskPlanner(client).plan(goal, workspace)
+                store.save(task)
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "任务已规划 · 共 ${task.steps.size} 个 Agent 步骤"
+                        if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                    }
+                }
+                val scheduler = AcpAgentScheduler(
+                    client = client,
+                    store = store,
+                    onTaskChanged = { changed ->
+                        main.post {
+                            if (!isFinishing && !isDestroyed) {
+                                status.text = "Agent 任务 · ${changed.status} · ${changed.steps.count { it.status == AgentStepStatus.SUCCEEDED }}/${changed.steps.size}"
+                                if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                            }
+                        }
+                    }
+                )
+                activeTaskScheduler = scheduler
+                main.post {
+                    if (!isFinishing && !isDestroyed && activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                }
+                val result = scheduler.execute(task, workspace)
+                activeTaskScheduler = null
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "Agent 任务结束 · ${result.status}"
+                        if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                    }
+                }
+            } catch (failure: Exception) {
+                activeTaskScheduler = null
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "Agent 任务失败：${failure.message ?: "未知错误"}"
+                        if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                    }
+                }
+            } finally {
+                store.close()
+            }
+        }
+    }
+
+    private fun workspaceContext(): Triple<java.io.File, java.io.File, LocalRuntimeManifest>? {
+        val workspace = RuntimeServiceRegistry.activeWorkspace ?: return null
+        val runtimeRoot = RuntimeServiceRegistry.activeRuntimeRoot ?: return null
+        val manifest = RuntimeServiceRegistry.activeManifest ?: return null
+        return runCatching {
+            val canonicalWorkspace = workspace.canonicalFile
+            val canonicalRoot = runtimeRoot.canonicalFile
+            require(canonicalWorkspace.isDirectory && canonicalWorkspace.canRead())
+            require(canonicalRoot.isDirectory && canonicalRoot.canRead())
+            Triple(canonicalWorkspace, canonicalRoot, manifest)
+        }.getOrNull()
+    }
+
+    private fun buildTerminal() {
+        val context = workspaceContext()
+        if (context == null) {
+            showUnavailable("受限终端", "本机运行时或工作区尚未启动。终端仅执行签名清单白名单中的程序，不提供 Shell、管道或重定向。")
+            return
+        }
+        val (workspace, root, manifest) = context
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        panel.addView(TextView(this).apply {
+            text = "命令直接执行，不经过 Shell；每条命令都需要单独确认。PRoot 不是安全沙箱，请只在可信工作区执行代码。"
+            setTextColor(COLOR_MUTED)
+            textSize = 12f
+        })
+        val output = TextView(this).apply {
+            text = "工作目录：" + workspace.name + "\n"
+            setTextColor(COLOR_TEXT)
+            textSize = 12f
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = rounded(COLOR_PANEL, 12)
+        }
+        val outputScroll = ScrollView(this).apply { addView(output) }
+        panel.addView(outputScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        val command = EditText(this).apply {
+            hint = "例如：git status --short"
+            setTextColor(COLOR_TEXT)
+            setHintTextColor(COLOR_MUTED)
+            isSingleLine = true
+            background = rounded(COLOR_PANEL, 12)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        panel.addView(command, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
+        panel.addView(Button(this).apply {
+            text = "确认并执行"
+            isAllCaps = false
+            setOnClickListener {
+                val line = command.text.toString().trim()
+                if (line.isEmpty()) return@setOnClickListener
+                AlertDialog.Builder(this@NativeWorkbenchActivity)
+                    .setTitle("确认执行命令")
+                    .setMessage("将在 " + workspace.name + " 中直接启动以下白名单程序：\n\n" + line + "\n\n不启用 Shell 语法。命令仍可能修改工作区或访问运行时可见文件。")
+                    .setPositiveButton("批准并执行") { _, _ ->
+                        output.append("\n$ $line\n")
+                        worker.execute {
+                            val result = runCatching { WorkspaceCommandExecutor(root, manifest, workspace).execute(line) }
+                            main.post {
+                                output.append(result.fold(
+                                    { it.output + "\n退出码：" + it.exitCode +
+                                        (if (it.timedOut) "（超时）" else "") +
+                                        (if (it.outputTruncated) "（输出已截断）" else "") + "\n" },
+                                    { "执行失败：" + it.message + "\n" }
+                                ))
+                                outputScroll.post { outputScroll.fullScroll(View.FOCUS_DOWN) }
+                            }
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+        content.addView(panel, LinearLayout.LayoutParams(-1, -1))
+    }
+
+    private fun buildFiles() {
+        val context = workspaceContext()
+        if (context == null) {
+            showUnavailable("文件", "本机运行时或工作区尚未启动。文件访问只允许当前工作区目录，不跟随符号链接。")
+            return
+        }
+        val (workspace, _, _) = context
+        val files = runCatching { WorkspaceFileService(workspace) }.getOrElse {
+            showUnavailable("文件", it.message ?: "工作区不可用")
+            return
+        }
+        var directory = ""
+        var refreshFiles: () -> Unit = {}
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val path = TextView(this).apply {
+            setTextColor(COLOR_MUTED)
+            textSize = 11f
+        }
+        heading.addView(path, LinearLayout.LayoutParams(0, -2, 1f))
+        heading.addView(Button(this).apply {
+            text = "上级"
+            isAllCaps = false
+            setOnClickListener {
+                directory = directory.substringBeforeLast('/', "")
+                refreshFiles()
+            }
+        })
+        heading.addView(Button(this).apply {
+            text = "新建"
+            isAllCaps = false
+            setOnClickListener {
+                val name = EditText(this@NativeWorkbenchActivity).apply { hint = "相对文件路径" }
+                AlertDialog.Builder(this@NativeWorkbenchActivity)
+                    .setTitle("新建文本文件")
+                    .setView(name)
+                    .setPositiveButton("继续") { _, _ ->
+                        val relative = listOf(directory, name.text.toString().trim()).filter { it.isNotEmpty() }.joinToString("/")
+                        showFileEditor(files, relative, "", null, createNew = true)
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        })
+        panel.addView(heading)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val listScroll = ScrollView(this).apply { addView(list) }
+        panel.addView(listScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        refreshFiles = refresh@{
+            path.text = if (directory.isEmpty()) workspace.name else workspace.name + "/" + directory
+            list.removeAllViews()
+            val entries = runCatching { files.list(directory) }.getOrElse {
+                list.addView(TextView(this).apply { text = it.message; setTextColor(COLOR_MUTED) })
+                return@refresh
+            }
+            if (entries.isEmpty()) {
+                list.addView(TextView(this).apply {
+                    text = "此目录为空"
+                    setTextColor(COLOR_MUTED)
+                    setPadding(dp(8), dp(12), dp(8), dp(12))
+                })
+            }
+            entries.forEach { entry ->
+                list.addView(Button(this).apply {
+                    text = (if (entry.isDirectory) "📁 " else "📄 ") + entry.name +
+                        (if (entry.isDirectory) "" else "  ·  " + entry.sizeBytes + " B")
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    isAllCaps = false
+                    setOnClickListener {
+                        if (entry.isDirectory) {
+                            directory = entry.relativePath
+                            refreshFiles()
+                        } else {
+                            worker.execute {
+                                val result = runCatching { files.read(entry.relativePath) }
+                                val hash = runCatching { files.sha256(entry.relativePath) }.getOrNull()
+                                main.post {
+                                    result.fold(
+                                        { showFileEditor(files, entry.relativePath, it, hash) },
+                                        { showMessage("无法打开文件", it.message ?: "文件不可读取") }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(4) })
+            }
+        }
+        content.addView(panel, LinearLayout.LayoutParams(-1, -1))
+        refreshFiles()
+    }
+
+    private fun showFileEditor(
+        files: WorkspaceFileService,
+        relativePath: String,
+        initialText: String,
+        expectedHash: String?,
+        createNew: Boolean = false
+    ) {
+        val editor = EditText(this).apply {
+            setText(initialText)
+            setTextColor(COLOR_TEXT)
+            setHintTextColor(COLOR_MUTED)
+            textSize = 13f
+            gravity = Gravity.TOP or Gravity.START
+            minLines = 10
+            maxLines = 24
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = rounded(COLOR_PANEL, 10)
+        }
+        val scrollView = ScrollView(this).apply { addView(editor) }
+        AlertDialog.Builder(this)
+            .setTitle(relativePath)
+            .setView(scrollView)
+            .setPositiveButton("保存") { _, _ ->
+                val changed = editor.text.toString()
+                AlertDialog.Builder(this)
+                    .setTitle("确认写入文件")
+                    .setMessage("将覆盖工作区文件：" + relativePath + "\n写入前会检查文件哈希，防止覆盖外部更新。")
+                    .setPositiveButton("批准写入") { _, _ ->
+                        worker.execute {
+                            val saved = runCatching { files.write(relativePath, changed, expectedHash, createOnly = createNew) }
+                            main.post {
+                                showMessage(if (saved.isSuccess) "保存成功" else "保存失败",
+                                    saved.exceptionOrNull()?.message ?: relativePath)
+                            }
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun buildGit() {
+        val context = workspaceContext()
+        if (context == null) {
+            showUnavailable("Git", "本机运行时或工作区尚未启动。Git 使用签名清单中的 git 可执行文件，不会调用 Shell。")
+            return
+        }
+        val (workspace, root, manifest) = context
+        val git = WorkspaceGitService(WorkspaceCommandExecutor(root, manifest, workspace))
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val output = TextView(this).apply {
+            text = "点击刷新读取真实 Git 状态。"
+            setTextColor(COLOR_TEXT)
+            textSize = 12f
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = rounded(COLOR_PANEL, 12)
+        }
+        val scrollView = ScrollView(this).apply { addView(output) }
+        panel.addView(scrollView, LinearLayout.LayoutParams(-1, 0, 1f))
+        fun runGit(action: String, operation: () -> WorkspaceCommandResult) {
+            worker.execute {
+                val result = runCatching(operation)
+                main.post {
+                    output.text = result.fold(
+                        { action + "\n" + it.output + "\n退出码：" + it.exitCode },
+                        { action + "\n失败：" + it.message }
+                    )
+                }
+            }
+        }
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        buttons.addView(Button(this).apply {
+            text = "状态"
+            isAllCaps = false
+            setOnClickListener { runGit("Git 状态") { git.status() } }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        buttons.addView(Button(this).apply {
+            text = "Diff"
+            isAllCaps = false
+            setOnClickListener { runGit("工作区 Diff") { git.diff() } }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        buttons.addView(Button(this).apply {
+            text = "暂存全部"
+            isAllCaps = false
+            setOnClickListener {
+                confirmLocalAction("暂存所有变更", "执行 git add -A，将工作区全部变更加入暂存区。") {
+                    runGit("暂存结果") { git.stageAll(approved = true) }
+                }
+            }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        panel.addView(buttons)
+        panel.addView(Button(this).apply {
+            text = "提交暂存变更"
+            isAllCaps = false
+            setOnClickListener {
+                val message = EditText(this@NativeWorkbenchActivity).apply { hint = "提交说明" }
+                AlertDialog.Builder(this@NativeWorkbenchActivity)
+                    .setTitle("Git Commit")
+                    .setView(message)
+                    .setPositiveButton("继续") { _, _ ->
+                        val commitMessage = message.text.toString().trim()
+                        confirmLocalAction("确认创建提交", "将在当前仓库执行 git commit：\n" + commitMessage) {
+                            runGit("Commit 结果") { git.commit(commitMessage, approved = true) }
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+        content.addView(panel, LinearLayout.LayoutParams(-1, -1))
+    }
+
+    private fun confirmLocalAction(title: String, description: String, approved: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(description)
+            .setPositiveButton("批准本次操作") { _, _ -> approved() }
+            .setNegativeButton("拒绝", null)
+            .show()
+    }
+
+    private fun showMessage(title: String, message: String) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("确定", null).show()
+    }
+
+    private fun buildApprovals() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = rounded(COLOR_PANEL, 16)
+        }
+        panel.addView(TextView(this).apply {
+            text = "工具权限审批"
+            textSize = 18f
+            setTextColor(COLOR_TEXT)
+            setTypeface(null, Typeface.BOLD)
+        })
+        panel.addView(TextView(this).apply {
+            text = "DSH ACP 的 session/request_permission 请求会在这里弹出逐次授权对话框。每次授权只对当前调用生效，不会创建永久授权。"
+            textSize = 13f
+            setTextColor(COLOR_MUTED)
+            setPadding(0, dp(8), 0, dp(12))
+        })
+        panel.addView(TextView(this).apply {
+            text = "本次运行期间处理的审批请求：$approvalCount"
+            textSize = 13f
+            setTextColor(COLOR_TEXT)
+        })
+        content.addView(panel)
+    }
+
+    private fun showUnavailable(title: String, description: String) {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = rounded(COLOR_PANEL, 16)
+        }
+        panel.addView(TextView(this).apply {
+            text = title
+            textSize = 18f
+            setTextColor(COLOR_TEXT)
+            setTypeface(null, Typeface.BOLD)
+        })
+        panel.addView(TextView(this).apply {
+            text = description
+            textSize = 13f
+            setTextColor(COLOR_MUTED)
+            setPadding(0, dp(10), 0, 0)
+        })
+        content.addView(panel)
+    }
+
+    private fun connectIfAvailable() {
+        val client = RuntimeServiceRegistry.activeClient
+        val workspace = RuntimeServiceRegistry.activeWorkspace
+        if (client == null || workspace == null) {
+            status.text = "本机运行时未连接 · 当前设备仍可使用远程工作台"
+            return
+        }
+        status.text = "正在连接 DSH ACP · ${workspace.name}"
+        client.setPermissionRequestHandler(::requestPermission)
+        worker.execute {
+            try {
+                val created = client.createSession(workspace.canonicalPath)
+                session = created
+                modelSettings = AcpModelAdapter(client).readSettings(created.configOptions)
+                updateSubscription = client.addSessionUpdateListener { params ->
+                    if (params.optString("sessionId") == created.id) handleSessionUpdate(params)
+                }
+                main.post {
+                    if (isFinishing || isDestroyed) return@post
+                    status.text = "● 本机 DSH 已连接 · 会话 ${created.id.take(8)}"
+                    modelButton?.isEnabled = modelSettings.isNotEmpty()
+                    refreshModelButton()
+                    if (activeTab == TAB_CHAT) {
+                        messages.removeAllViews()
+                        addMessage("系统", "本机 DSH 会话已就绪。模型和推理强度由 DSH 的 ACP 配置目录提供。", false)
+                    }
+                }
+            } catch (failure: Exception) {
+                main.post {
+                    status.text = "连接失败：${failure.message ?: "ACP 初始化错误"}"
+                    addMessage("系统", "无法创建 DSH 会话。请检查运行时安装和工作区权限。", false)
+                }
+            }
+        }
+    }
+
+    private fun refreshModelButton() {
+        val model = AcpModelAdapter(RuntimeServiceRegistry.activeClient ?: return).selectedModel(modelSettings) ?: "DSH 默认模型"
+        val effort = AcpModelAdapter(RuntimeServiceRegistry.activeClient ?: return).selectedReasoningEffort(modelSettings) ?: "默认推理"
+        modelButton?.text = "模型设置 · $model · $effort"
+    }
+
+    private fun showModelSettings() {
+        val client = RuntimeServiceRegistry.activeClient
+        val currentSession = session
+        if (client == null || currentSession == null) {
+            showMessage("模型设置", "本机 DSH 会话尚未连接。")
+            return
+        }
+        val available = modelSettings.filter { it.choices.isNotEmpty() }
+        if (available.isEmpty()) {
+            showMessage("模型设置", "当前 DSH ACP 服务没有提供可切换的模型配置。")
+            return
+        }
+        val settingLabels = available.map { setting ->
+            val current = setting.choices.firstOrNull { it.selected }?.label
+                ?: setting.currentValue?.takeIf { it.isNotEmpty() }
+                ?: "未设置"
+            "${setting.label} · $current"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("模型与推理配置")
+            .setItems(settingLabels) { _, settingIndex ->
+                val setting = available[settingIndex]
+                val choiceLabels = setting.choices.map { choice ->
+                    buildString {
+                        choice.groupLabel?.let { append(it).append(" · ") }
+                        append(choice.label)
+                        if (choice.selected) append("  ✓")
+                    }
+                }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle(setting.label)
+                    .setItems(choiceLabels) { _, choiceIndex ->
+                        val choice = setting.choices[choiceIndex]
+                        status.text = "正在更新 ${setting.label}…"
+                        worker.execute {
+                            try {
+                                val updated = AcpModelAdapter(client).select(currentSession.id, setting, choice.value)
+                                main.post {
+                                    if (!isFinishing && !isDestroyed) {
+                                        modelSettings = updated
+                                        refreshModelButton()
+                                        status.text = "已更新 ${setting.label}"
+                                    }
+                                }
+                            } catch (failure: Exception) {
+                                main.post {
+                                    if (!isFinishing && !isDestroyed) {
+                                        status.text = "模型配置失败：${failure.message ?: "未知错误"}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .setNegativeButton("返回", null)
+                    .show()
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun sendMessage() {
+        val text = composer.text.toString().trim()
+        if (text.isEmpty()) return
+        val client = RuntimeServiceRegistry.activeClient
+        val current = session
+        if (client == null || current == null) {
+            addMessage("系统", "本机 Agent 尚未连接。请先安装并启动受验证的本机运行时。", false)
+            return
+        }
+        composer.setText("")
+        addMessage("你", text, true)
+        assistantMessage = addMessage("DSH", "正在思考…", false)
+        worker.execute {
+            try {
+                val result = client.prompt(current.id, text)
+                main.post {
+                    status.text = "本机 Agent · ${result.optString("stopReason", "已完成")}"
+                    if (assistantMessage?.text?.toString() == "DSH\n正在思考…") assistantMessage?.text = "DSH\n（Agent 未返回文本消息）"
+                }
+            } catch (failure: Exception) {
+                main.post {
+                    assistantMessage?.text = "请求失败：${failure.message ?: "未知错误"}"
+                    status.text = "会话请求失败"
+                }
+            }
+        }
+    }
+
+    private fun handleSessionUpdate(params: org.json.JSONObject) {
+        val update = params.optJSONObject("update") ?: return
+        when (update.optString("sessionUpdate")) {
+            "agent_message_chunk" -> {
+                val block = update.optJSONObject("content") ?: return
+                if (block.optString("type") != "text") return
+                val text = block.optString("text")
+                main.post {
+                    if (assistantMessage == null) assistantMessage = addMessage("DSH", "", false)
+                    if (assistantMessage?.text?.toString() == "DSH\n正在思考…") assistantMessage?.text = "DSH\n"
+                    assistantMessage?.append(text)
+                    scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+                }
+            }
+            "tool_call" -> {
+                val title = update.optString("title", "工具调用")
+                main.post { addMessage("工具", "正在执行：$title", false) }
+            }
+            "tool_call_update" -> {
+                val state = update.optString("status", "updated")
+                main.post { status.text = "工具状态：$state" }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun requestPermission(params: org.json.JSONObject): String {
+        val latch = CountDownLatch(1)
+        val selected = arrayOf("reject-once")
+        val callId = params.optJSONObject("toolCall")?.optString("toolCallId").orEmpty()
+        main.post {
+            if (isFinishing || isDestroyed) {
+                latch.countDown()
+                return@post
+            }
+            approvalCount += 1
+            AlertDialog.Builder(this)
+                .setTitle("需要工具权限")
+                .setMessage("DSH 请求执行一项需要授权的操作。\n调用 ID：${callId.take(48)}\n\n仅允许本次调用，拒绝不会授予后续权限。")
+                .setPositiveButton("允许一次") { _, _ ->
+                    selected[0] = "allow-once"
+                    latch.countDown()
+                }
+                .setNegativeButton("拒绝") { _, _ ->
+                    selected[0] = "reject-once"
+                    latch.countDown()
+                }
+                .setOnCancelListener { latch.countDown() }
+                .show()
+        }
+        return try {
+            if (latch.await(5, TimeUnit.MINUTES)) selected[0] else "reject-once"
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            "reject-once"
+        }
+    }
+
+    private fun addMessage(author: String, body: String, user: Boolean): TextView {
+        val bubble = TextView(this).apply {
+            text = "$author\n$body"
+            textSize = 13f
+            setTextColor(COLOR_TEXT)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(if (user) 0xff263b55.toInt() else COLOR_PANEL, 14)
+        }
+        messages.addView(bubble, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(8)
+        })
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        return bubble
+    }
+
+    private fun rounded(color: Int, radiusDp: Int) =
+        android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    override fun onDestroy() {
+        updateSubscription?.close()
+        RuntimeServiceRegistry.activeClient?.setPermissionRequestHandler { "reject-once" }
+        val active = session
+        val client = RuntimeServiceRegistry.activeClient
+        if (active != null && client != null) {
+            worker.execute { runCatching { client.closeSession(active.id) } }
+        }
+        worker.shutdown()
+        agentWorker.shutdown()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val TAB_CHAT = 0
+        private const val TAB_TASKS = 1
+        private const val TAB_TERMINAL = 2
+        private const val TAB_FILES = 3
+        private const val TAB_GIT = 4
+        private const val TAB_APPROVALS = 5
+        private const val COLOR_BG = 0xff0b1020.toInt()
+        private const val COLOR_PANEL = 0xff151e30.toInt()
+        private const val COLOR_TEXT = 0xfff3f6ff.toInt()
+        private const val COLOR_MUTED = 0xff9aa8bd.toInt()
+    }
+}

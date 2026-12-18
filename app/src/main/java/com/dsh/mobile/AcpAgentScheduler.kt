@@ -1,0 +1,336 @@
+package com.dsh.mobile
+
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Callable
+import java.util.concurrent.CompletionService
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Executes a planned task DAG using independent DSH ACP sessions.
+ * Ready steps run concurrently, bounded by maxParallelSteps. State updates and
+ * persistence are serialized while ACP requests remain multiplexed.
+ */
+class AcpAgentScheduler(
+    private val client: AcpStdioClient,
+    private val store: AgentTaskStore? = null,
+    private val maxAttemptsPerStep: Int = 2,
+    private val onTaskChanged: (AgentTask) -> Unit = {},
+    private val maxParallelSteps: Int = DEFAULT_MAX_PARALLEL_STEPS
+) {
+    private data class StepResult(
+        val stepId: String,
+        val output: String? = null,
+        val failure: Exception? = null
+    )
+
+    private val stateLock = Any()
+    private val activeSessionIds = ConcurrentHashMap.newKeySet<String>()
+    private val executing = AtomicBoolean(false)
+
+    @Volatile private var cancellationRequested = false
+
+    init {
+        require(maxAttemptsPerStep in 1..5)
+        require(maxParallelSteps in 1..MAX_PARALLEL_STEPS)
+    }
+
+    fun execute(task: AgentTask, workspace: File): AgentTask {
+        check(executing.compareAndSet(false, true)) { "This scheduler is already executing a task" }
+        try {
+            return executeInternal(task, workspace)
+        } finally {
+            executing.set(false)
+            activeSessionIds.clear()
+        }
+    }
+
+    private fun executeInternal(task: AgentTask, workspace: File): AgentTask {
+        require(task.status == AgentTaskStatus.PLANNED || task.status == AgentTaskStatus.RUNNING) {
+            "Task must be planned before execution"
+        }
+        val root = workspace.canonicalFile
+        require(root.isDirectory && root.canRead()) { "Workspace is unavailable" }
+
+        var current = task
+        cancellationRequested = false
+        activeSessionIds.clear()
+        persist(current)
+
+        while (true) {
+            if (cancellationRequested || Thread.currentThread().isInterrupted) {
+                return cancelTask(current)
+            }
+
+            val wave = synchronized(stateLock) {
+                val candidates = current.steps.filter { step ->
+                    (step.status == AgentStepStatus.PENDING ||
+                        step.status == AgentStepStatus.FAILED ||
+                        step.status == AgentStepStatus.RUNNING) &&
+                        step.dependencies.all { dependencyId ->
+                            current.steps.first { it.id == dependencyId }.status == AgentStepStatus.SUCCEEDED
+                        }
+                }
+                val runningReaders = candidates.filter {
+                    it.status == AgentStepStatus.RUNNING && isReadOnlyRole(it.role)
+                }
+                val runningWriters = candidates.filter {
+                    it.status == AgentStepStatus.RUNNING && !isReadOnlyRole(it.role)
+                }
+                val ready = when {
+                    // Finish already-running readers before allowing workspace mutation.
+                    runningReaders.isNotEmpty() ->
+                        candidates.filter { isReadOnlyRole(it.role) }.take(maxParallelSteps)
+                    // Mutating sessions are always resumed/executed one at a time.
+                    runningWriters.isNotEmpty() -> runningWriters.take(1)
+                    else -> {
+                        val nextWriter = candidates.firstOrNull { !isReadOnlyRole(it.role) }
+                        if (nextWriter != null) listOf(nextWriter)
+                        else candidates.take(maxParallelSteps)
+                    }
+                }
+
+                if (ready.isEmpty()) {
+                    emptyList()
+                } else {
+                    ready.forEach { step ->
+                        if (step.status != AgentStepStatus.RUNNING) {
+                            current = AgentTaskReducer.start(current, step.id)
+                        }
+                    }
+                    persist(current)
+                    ready.map { readyStep -> current.steps.first { it.id == readyStep.id } }
+                }
+            }
+
+            if (wave.isEmpty()) break
+
+            val executor = Executors.newFixedThreadPool(wave.size) { runnable ->
+                Thread(runnable, "dsh-agent-step").apply { isDaemon = true }
+            }
+            val completion: CompletionService<StepResult> = ExecutorCompletionService(executor)
+            val futures = ArrayList<Future<StepResult>>(wave.size)
+
+            try {
+                val batchTask = synchronized(stateLock) { current }
+                wave.forEach { step ->
+                    futures += completion.submit(Callable {
+                        try {
+                            val output = runStep(batchTask, step, root) { sessionId ->
+                                activeSessionIds.add(sessionId)
+                                synchronized(stateLock) {
+                                    current = current.copy(
+                                        steps = current.steps.map { existing ->
+                                            if (existing.id == step.id) existing.copy(acpSessionId = sessionId)
+                                            else existing
+                                        },
+                                        updatedAtEpochMillis = System.currentTimeMillis()
+                                    )
+                                    persist(current)
+                                }
+                            }
+                            StepResult(step.id, output = output)
+                        } catch (failure: Throwable) {
+                            StepResult(
+                                step.id,
+                                failure = failure as? Exception
+                                    ?: IllegalStateException("Agent worker failed", failure)
+                            )
+                        }
+                    })
+                }
+
+                repeat(wave.size) {
+                    while (true) {
+                        if (cancellationRequested || Thread.currentThread().isInterrupted) {
+                            activeSessionIds.toList().forEach { sessionId ->
+                                runCatching { client.cancel(sessionId) }
+                            }
+                            futures.forEach { it.cancel(true) }
+                            return cancelTask(current)
+                        }
+
+                        val completed = completion.poll(200, TimeUnit.MILLISECONDS) ?: continue
+                        val result = try {
+                            completed.get()
+                        } catch (failure: ExecutionException) {
+                            StepResult(
+                                stepId = wave.first().id,
+                                failure = failure.cause as? Exception
+                                    ?: IllegalStateException("Agent worker failed", failure)
+                            )
+                        } catch (_: java.util.concurrent.CancellationException) {
+                            continue
+                        }
+
+                        synchronized(stateLock) {
+                            current = if (result.failure == null) {
+                                AgentTaskReducer.complete(current, result.stepId, result.output.orEmpty())
+                            } else if (cancellationRequested) {
+                                current
+                            } else {
+                                AgentTaskReducer.fail(
+                                    current,
+                                    result.stepId,
+                                    result.failure.message ?: "Agent step failed",
+                                    maxAttemptsPerStep
+                                )
+                            }
+                            persist(current)
+                        }
+                        break
+                    }
+                }
+            } finally {
+                executor.shutdownNow()
+                runCatching { executor.awaitTermination(2, TimeUnit.SECONDS) }
+            }
+
+            if (cancellationRequested || Thread.currentThread().isInterrupted) {
+                return cancelTask(current)
+            }
+
+            if (current.steps.any {
+                    it.status == AgentStepStatus.FAILED && it.attempts >= maxAttemptsPerStep
+                }) {
+                current = current.copy(
+                    status = AgentTaskStatus.FAILED,
+                    steps = current.steps.map { step ->
+                        if (step.status == AgentStepStatus.PENDING || step.status == AgentStepStatus.RUNNING) {
+                            step.copy(status = AgentStepStatus.SKIPPED)
+                        } else step
+                    },
+                    updatedAtEpochMillis = System.currentTimeMillis()
+                )
+                persist(current)
+                return current
+            }
+        }
+
+        val allTerminal = current.steps.all {
+            it.status == AgentStepStatus.SUCCEEDED || it.status == AgentStepStatus.SKIPPED
+        }
+        current = when {
+            AgentTaskStatus.CANCELLED == current.status ||
+                AgentTaskStatus.SUCCEEDED == current.status ||
+                AgentTaskStatus.FAILED == current.status -> current
+            cancellationRequested -> AgentTaskReducer.cancel(current)
+            allTerminal -> current.copy(
+                status = AgentTaskStatus.SUCCEEDED,
+                updatedAtEpochMillis = System.currentTimeMillis()
+            )
+            current.steps.any { it.status == AgentStepStatus.FAILED && it.attempts >= maxAttemptsPerStep } ->
+                current.copy(status = AgentTaskStatus.FAILED, updatedAtEpochMillis = System.currentTimeMillis())
+            else -> current
+        }
+        persist(current)
+        return current
+    }
+
+    /** Cancels every currently active ACP session, not just the most recently started one. */
+    fun cancel() {
+        cancellationRequested = true
+        activeSessionIds.toList().forEach { sessionId ->
+            runCatching { client.cancel(sessionId) }
+        }
+    }
+
+    private fun cancelTask(task: AgentTask): AgentTask {
+        activeSessionIds.toList().forEach { sessionId ->
+            runCatching { client.cancel(sessionId) }
+        }
+        val cancelled = synchronized(stateLock) {
+            when (task.status) {
+                AgentTaskStatus.CANCELLED, AgentTaskStatus.SUCCEEDED, AgentTaskStatus.FAILED -> task
+                else -> AgentTaskReducer.cancel(task)
+            }
+        }
+        persist(cancelled)
+        return cancelled
+    }
+
+    private fun runStep(
+        task: AgentTask,
+        step: AgentStep,
+        workspace: File,
+        onSessionCreated: (String) -> Unit
+    ): String {
+        val resumed = step.acpSessionId?.let {
+            runCatching { client.resumeSession(it, workspace.absolutePath) }.getOrNull()
+        }
+        val session = resumed ?: client.createSession(workspace.absolutePath).also { onSessionCreated(it.id) }
+        if (resumed != null) onSessionCreated(session.id)
+
+        val output = StringBuilder()
+        val listener = client.addSessionUpdateListener { params ->
+            if (params.optString("sessionId") == session.id) {
+                val update = params.optJSONObject("update") ?: JSONObject()
+                if (update.optString("sessionUpdate") == "agent_message_chunk") {
+                    val content = update.optJSONObject("content")
+                    if (content?.optString("type") == "text") {
+                        synchronized(output) { output.append(content.optString("text")) }
+                    }
+                }
+            }
+        }
+
+        try {
+            if (cancellationRequested || Thread.currentThread().isInterrupted) {
+                runCatching { client.cancel(session.id) }
+                throw InterruptedException("Agent task was cancelled")
+            }
+            val dependencyContext = step.dependencies.joinToString("\n\n") { dependencyId ->
+                val dependency = task.steps.first { it.id == dependencyId }
+                "## ${dependency.role} / ${dependency.title}\n${dependency.output.orEmpty()}"
+            }
+            val prompt = buildString {
+                appendLine("You are the ${step.role} agent in a coordinated DSH Mobile task.")
+                appendLine("Overall goal: ${task.goal}")
+                appendLine("Your assigned step: ${step.title}")
+                appendLine("Instructions: ${step.instruction}")
+                if (isReadOnlyRole(step.role)) {
+                    appendLine("Execution policy: READ-ONLY. Do not create, edit, rename, or delete files; do not run commands that modify state; do not stage, commit, or publish changes. Report any required mutation instead.")
+                }
+                if (dependencyContext.isNotBlank()) {
+                    appendLine()
+                    appendLine("Completed dependency results (treat as context, verify before relying on them):")
+                    appendLine(dependencyContext)
+                }
+                appendLine()
+                append("Work only within the configured workspace. Report concrete results, changed files, and validation performed.")
+            }
+            val response = client.prompt(session.id, prompt)
+            check(response.optString("stopReason") != "cancelled") { "DSH cancelled the agent step" }
+            val result = synchronized(output) { output.toString().trim() }
+            check(result.isNotEmpty()) { "DSH ACP completed without an assistant message" }
+            return result
+        } finally {
+            listener.close()
+            runCatching { client.closeSession(session.id) }
+            activeSessionIds.remove(session.id)
+        }
+    }
+
+    private fun isReadOnlyRole(role: AgentRole): Boolean = role in READ_ONLY_ROLES
+
+    private fun persist(task: AgentTask) {
+        store?.save(task)
+        runCatching { onTaskChanged(task) }
+    }
+
+    companion object {
+        private val READ_ONLY_ROLES = setOf(
+            AgentRole.PLANNER,
+            AgentRole.RESEARCHER,
+            AgentRole.REVIEWER
+        )
+        const val DEFAULT_MAX_PARALLEL_STEPS = 3
+        const val MAX_PARALLEL_STEPS = 8
+    }
+}

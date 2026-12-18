@@ -4,15 +4,29 @@ plugins {
 }
 
 android {
+    buildFeatures { buildConfig true }
+
     namespace 'com.dsh.mobile'
-    compileSdk 35
+    compileSdk 34
 
     defaultConfig {
         applicationId "com.dsh.mobile"
         minSdk 24
-        targetSdk 35
-        versionCode 4
-        versionName "4.0-Titan"
+        targetSdk 34
+        versionCode 6
+        versionName "1.1.0"
+    }
+
+    flavorDimensions += "transport"
+    productFlavors {
+        standard {
+            dimension "transport"
+            minSdk 24
+        }
+        tailscale {
+            dimension "transport"
+            minSdk 26
+        }
     }
 
     buildTypes {
@@ -28,7 +42,6 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = '17' }
-    packagingOptions { jniLibs { useLegacyPackaging = true } }
 }
 
 dependencies {
@@ -40,4 +53,10 @@ dependencies {
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
     implementation 'com.jakewharton.timber:timber:5.0.1'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+
+    // Generated reproducibly by CI from the pinned official tailscale-android source.
+    tailscaleImplementation files('libs/libtailscale.aar')
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
 }
