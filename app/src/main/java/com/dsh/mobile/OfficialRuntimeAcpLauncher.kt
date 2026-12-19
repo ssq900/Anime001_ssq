@@ -29,6 +29,7 @@ class OfficialRuntimeAcpLauncher(
         RuntimeServiceRegistry.activeGuestWorkspace = GUEST_WORKSPACE
         RuntimeServiceRegistry.activeRuntimeRoot = runtime.rootfs
         RuntimeServiceRegistry.activeManifest = null
+        registerDnsMonitor()
         RuntimeServiceRegistry.processFactory = {
             lateinit var created: AcpStdioClient
             created = launch(
@@ -153,6 +154,30 @@ class OfficialRuntimeAcpLauncher(
             "Workspace path contains a character unsupported by PRoot bind syntax"
         }
         return canonical
+    }
+
+    private fun registerDnsMonitor() {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        RuntimeServiceRegistry.unregisterDnsMonitor()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                refreshResolver(manager.getLinkProperties(network)?.dnsServers?.mapNotNull { it.hostAddress }.orEmpty())
+            }
+            override fun onLinkPropertiesChanged(network: android.net.Network, linkProperties: android.net.LinkProperties) {
+                refreshResolver(linkProperties.dnsServers.mapNotNull { it.hostAddress })
+            }
+            override fun onLost(network: android.net.Network) {
+                refreshResolver(activeDnsServers())
+            }
+        }
+        runCatching {
+            manager.registerDefaultNetworkCallback(callback)
+            RuntimeServiceRegistry.registerDnsMonitor(manager, callback)
+        }
+    }
+
+    private fun refreshResolver(servers: List<String>) {
+        runCatching { writeSynced(File(context.filesDir, "dsh-runtime/run/resolv.conf"), resolvConf(servers)) }
     }
 
     private fun activeDnsServers(): List<String> = runCatching {
