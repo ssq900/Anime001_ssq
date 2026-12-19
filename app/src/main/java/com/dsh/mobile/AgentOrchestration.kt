@@ -229,9 +229,13 @@ object AgentTaskReducer {
         }
         val oldGateIds = qualityGates.map { it.id }.toSet()
         val rewired = task.steps.map { step ->
-            if (step.id !in oldGateIds && step.dependencies.any { it in oldGateIds })
-                step.copy(dependencies = step.dependencies.map { if (it in oldGateIds) previousGateId else it }.distinct())
-            else step
+            when {
+                step.id in oldGateIds && step.id != gateStepId ->
+                    step.copy(status = AgentStepStatus.SKIPPED, error = "Superseded by the quality-gate rework cycle")
+                step.id !in oldGateIds && step.dependencies.any { it in oldGateIds } ->
+                    step.copy(dependencies = step.dependencies.map { if (it in oldGateIds) previousGateId else it }.distinct())
+                else -> step
+            }
         }
         return task.copy(status = AgentTaskStatus.RUNNING, steps = rewired + rework + replacementGates, updatedAtEpochMillis = now())
     }
