@@ -448,7 +448,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 if (line.isEmpty()) return@setOnClickListener
                 AlertDialog.Builder(this@NativeWorkbenchActivity)
                     .setTitle("确认执行命令")
-                    .setMessage("将在 " + workspace.name + " 中直接启动以下白名单程序：\n\n" + line + "\n\n不启用 Shell 语法。命令仍可能修改工作区或访问运行时可见文件。")
+                    .setMessage("将在 " + workspace.name + " 中通过官方 PRoot 直接启动以下受限工具：\n\n" + line + "\n\n不启用 Shell 语法。命令仍可能修改工作区或访问运行时可见文件。")
                     .setPositiveButton("批准并执行") { _, _ ->
                         output.append("\n$ $line\n")
                         worker.execute {
@@ -1003,6 +1003,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         }
         status.text = "正在连接 DSH ACP · ${workspace.name}"
         client.setPermissionRequestHandler(::requestPermission)
+        RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
         worker.execute {
             try {
                 val created = client.createSession(RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath)
