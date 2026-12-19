@@ -133,9 +133,17 @@ class AcpAgentScheduler(
                         }
                 }
                 val ready = run {
+                    // Quality gates must be serialized: a rejection may replace the entire
+                    // active gate chain with a Developer rework cycle.
+                    val nextQualityGate = candidates.firstOrNull {
+                        it.role == AgentRole.TESTER || it.role == AgentRole.REVIEWER
+                    }
                     val nextWriter = candidates.firstOrNull { !isReadOnlyRole(it.role) }
-                    if (nextWriter != null) listOf(nextWriter)
-                    else candidates.take(maxParallelSteps)
+                    when {
+                        nextQualityGate != null -> listOf(nextQualityGate)
+                        nextWriter != null -> listOf(nextWriter)
+                        else -> candidates.take(maxParallelSteps)
+                    }
                 }
 
                 if (ready.isEmpty()) {
