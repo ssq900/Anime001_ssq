@@ -91,7 +91,7 @@ class OfficialRuntimeRootfsInstaller(
 
             writeSynced(
                 File(staging, RUNTIME_INFO),
-                "\${manifest.releaseId}\n\${manifest.sequence}\n\${manifest.arch.abi}\n"
+                manifest.releaseId + "\n" + manifest.sequence + "\n" + manifest.arch.abi + "\n"
             )
             Os.rename(staging.absolutePath, destination.absolutePath)
             published = true
