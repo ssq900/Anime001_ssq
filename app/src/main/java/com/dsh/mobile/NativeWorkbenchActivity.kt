@@ -863,7 +863,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 .registerForegroundRuntime(workspace, onPermissionRequest = ::requestPermission)
             LocalRuntimeService.start(this)
             status.text = "正在启动 DSH ACP · ${installed.releaseId}"
-            awaitOfficialAcp(12)
+            awaitOfficialAcp(45)
         } catch (failure: Throwable) {
             status.text = "Runtime 启动失败：${failure.message ?: "未知错误"}"
             showMessage("Runtime 启动失败", failure.message ?: "无法启动本机 DSH。")
