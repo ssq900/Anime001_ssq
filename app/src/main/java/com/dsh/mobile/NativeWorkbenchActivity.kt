@@ -286,7 +286,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         agentWorker.execute {
             val store = AgentTaskStore(applicationContext)
             try {
-                val task = AcpTaskPlanner(client).plan(goal, workspace).copy(workspacePath = workspace.canonicalPath)
+                val task = AcpTaskPlanner(client, RuntimeServiceRegistry.activeGuestWorkspace).plan(goal, workspace).copy(workspacePath = workspace.canonicalPath)
                 store.save(task)
                 main.post {
                     if (!isFinishing && !isDestroyed) {
@@ -298,6 +298,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     client = client,
                     store = store,
                     maxStepOutputChars = resourceSettings.snapshot().maxStepOutputChars,
+                    guestWorkspacePath = RuntimeServiceRegistry.activeGuestWorkspace,
                     onTaskChanged = { changed ->
                         main.post {
                             if (!isFinishing && !isDestroyed) {
@@ -349,6 +350,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 check(AgentTaskRecoveryPolicy.canResume(saved, workspace)) { "工作区不匹配或任务已不可恢复" }
                 val scheduler = AcpAgentScheduler(client = client, store = store,
                     maxStepOutputChars = resourceSettings.snapshot().maxStepOutputChars,
+                    guestWorkspacePath = RuntimeServiceRegistry.activeGuestWorkspace,
                     onTaskChanged = { changed ->
                         main.post {
                             if (!isFinishing && !isDestroyed) {
@@ -829,7 +831,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         client.setPermissionRequestHandler(::requestPermission)
         worker.execute {
             try {
-                val created = client.createSession(workspace.canonicalPath)
+                val created = client.createSession(RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath)
                 session = created
                 modelSettings = AcpModelAdapter(client).readSettings(created.configOptions)
                 updateSubscription = client.addSessionUpdateListener { params ->
