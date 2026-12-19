@@ -59,6 +59,21 @@ class AgentOrchestrationTest {
         assertEquals(AgentTaskStatus.FAILED, task.status)
     }
 
+    @Test fun failedAttemptClearsStaleSessionBeforeRetry() {
+        val step = AgentStep(
+            id = "work", role = AgentRole.DEVELOPER, title = "Work",
+            instruction = "Make the change", acpSessionId = "stale-session"
+        )
+        var task = AgentTaskReducer.plan(AgentTask(goal = "Recover safely"), listOf(step))
+        task = AgentTaskReducer.start(task, "work")
+        task = AgentTaskReducer.fail(task, "work", "Saved session is unavailable", maxAttempts = 2)
+        val failed = task.steps.single()
+        assertEquals(AgentStepStatus.FAILED, failed.status)
+        assertEquals(null, failed.acpSessionId)
+        task = AgentTaskReducer.start(task, "work")
+        assertEquals(2, task.steps.single().attempts)
+    }
+
     @Test fun riskyToolNeedsInvocationBoundOneShotApproval() {
         val broker = AgentToolBroker()
         var executions = 0
