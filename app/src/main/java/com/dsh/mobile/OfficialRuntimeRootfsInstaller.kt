@@ -110,7 +110,7 @@ class OfficialRuntimeRootfsInstaller(
             writePointer(active = versionName, previous = pointer.first ?: pointer.second)
             return InstalledRuntime(
                 manifest.releaseId, manifest.sequence, manifest.arch.abi,
-                destination, File(destination, "rootfs"), home, workspaces
+                destination, File(destination, "rootfs"), home, workspaces, manifest
             )
         } catch (failure: Throwable) {
             if (published) deleteTreeWithoutFollowingLinks(destination)
@@ -148,7 +148,7 @@ class OfficialRuntimeRootfsInstaller(
         writePointer(active = prior, previous = active)
         return InstalledRuntime(
             info.first, info.second, info.third, dir, rootfs,
-            File(runtimeRoot, "home"), File(runtimeRoot, "workspaces")
+            File(runtimeRoot, "home"), File(runtimeRoot, "workspaces"), manifest
         )
     }
 
@@ -209,6 +209,13 @@ class OfficialRuntimeRootfsInstaller(
             }
         }
         return active to previous
+    }
+
+    private fun writeSynced(file: File, bytes: ByteArray) {
+        FileOutputStream(file, false).use { output ->
+            output.write(bytes)
+            output.fd.sync()
+        }
     }
 
     private fun writeSynced(file: File, value: String) {
