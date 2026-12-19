@@ -98,8 +98,17 @@ class AgentToolBroker {
 object AgentTaskReducer {
     fun plan(task: AgentTask, steps: List<AgentStep>): AgentTask {
         require(task.status == AgentTaskStatus.DRAFT); require(steps.isNotEmpty() && steps.size <= 64)
-        val ids = steps.map { it.id }.toSet(); require(ids.size == steps.size) { "Duplicate step IDs" }
-        steps.forEach { step -> require(step.dependencies.all { it in ids && it != step.id }) { "Unknown/self dependency" } }
+        val ids = steps.map { it.id }.toSet()
+        require(ids.size == steps.size) { "Duplicate step IDs" }
+        require(steps.all { it.id.isNotBlank() && it.length <= 64 }) { "Invalid step ID" }
+        steps.forEach { step ->
+            require(step.dependencies.size == step.dependencies.toSet().size) {
+                "Duplicate dependencies for step ${step.id}"
+            }
+            require(step.dependencies.all { it in ids && it != step.id }) {
+                "Unknown/self dependency for step ${step.id}"
+            }
+        }
         require(isAcyclic(steps)) { "Agent plan contains a dependency cycle" }
         return task.copy(status = AgentTaskStatus.PLANNED, steps = steps, updatedAtEpochMillis = now())
     }
