@@ -288,7 +288,7 @@ class AcpAgentScheduler(
         if (resumed != null) onSessionCreated(session.id)
 
         val output = StringBuilder()
-        var outputTruncated = false
+        val outputTruncated = AtomicBoolean(false)
         val listener = client.addSessionUpdateListener { params ->
             if (params.optString("sessionId") == session.id) {
                 val update = params.optJSONObject("update") ?: JSONObject()
@@ -298,7 +298,7 @@ class AcpAgentScheduler(
                         synchronized(output) {
                             val chunk = content.optString("text")
                             val remaining = maxStepOutputChars - output.length
-                            if (chunk.length > remaining) outputTruncated = true
+                            if (chunk.length > remaining) outputTruncated.set(true)
                             if (remaining > 0) output.append(chunk.take(remaining))
                         }
                     }
@@ -335,10 +335,10 @@ class AcpAgentScheduler(
             check(response.optString("stopReason") != "cancelled") { "DSH cancelled the agent step" }
             val result = synchronized(output) {
                 output.toString().trim().let { value ->
-                    if (outputTruncated) value + "\n\n[Output truncated at $maxStepOutputChars characters.]" else value
+                    if (outputTruncated.get()) value + "\n\n[Output truncated at $maxStepOutputChars characters.]" else value
                 }
             }
-            check(!outputTruncated) {
+            check(!outputTruncated.get()) {
                 "Agent step output exceeded the $maxStepOutputChars character limit; refusing to pass partial output downstream"
             }
             check(result.isNotEmpty()) { "DSH ACP completed without an assistant message" }
