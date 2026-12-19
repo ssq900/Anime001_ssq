@@ -89,7 +89,7 @@ def main() -> None:
             if install_as not in ALLOWED_INSTALL_NAMES or install_as in names:
                 raise ValueError(f"Unexpected PRoot install name for {abi}")
             names.add(install_as)
-            if not isinstance(file_name, str) or not re.fullmatch(r"android-[A-Za-z0-9-]+\.so", file_name):
+            if not isinstance(file_name, str) or not re.fullmatch(r"android-[A-Za-z0-9_-]+\.so", file_name):
                 raise ValueError("Invalid PRoot asset filename")
             if not isinstance(size, int) or not (1 <= size <= MAX_PROOT_ASSET):
                 raise ValueError("Invalid PRoot asset size")
