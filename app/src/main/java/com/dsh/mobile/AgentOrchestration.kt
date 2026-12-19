@@ -94,6 +94,22 @@ class AgentToolBroker {
     }
 }
 
+/**
+ * Pure lease ownership rule used inside the SQLite transaction.
+ * A live lease can only be reused by its current owner; expired or absent leases are claimable.
+ */
+internal object AgentExecutionLeasePolicy {
+    fun canAcquire(
+        currentOwnerId: String?,
+        expiresAtEpochMillis: Long?,
+        requestedOwnerId: String,
+        nowEpochMillis: Long
+    ): Boolean = currentOwnerId == null ||
+        expiresAtEpochMillis == null ||
+        expiresAtEpochMillis <= nowEpochMillis ||
+        currentOwnerId == requestedOwnerId
+}
+
 /** Deterministic task-state reducer shared by UI, persistence and model adapters. */
 object AgentTaskReducer {
     fun plan(task: AgentTask, steps: List<AgentStep>): AgentTask {
