@@ -241,6 +241,6 @@ class SecureRuntimeLayerExtractor {
         if ((stat.st_mode and OsConstants.S_IFMT) == OsConstants.S_IFDIR) {
             file.listFiles()?.forEach { deleteTreeWithoutFollowingLinks(it) }
         }
-        runCatching { Os.unlink(file.absolutePath) }.recoverCatching { Os.rmdir(file.absolutePath) }
+        runCatching { Os.remove(file.absolutePath) }.recoverCatching { Os.remove(file.absolutePath) }
     }
 }
