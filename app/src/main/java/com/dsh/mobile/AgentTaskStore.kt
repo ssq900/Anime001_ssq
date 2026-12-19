@@ -104,7 +104,9 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
                     expiresAt = cursor.getLong(1)
                 }
             }
-            if (currentOwner != null && expiresAt > nowEpochMillis && currentOwner != ownerId) {
+            if (!AgentExecutionLeasePolicy.canAcquire(
+                    currentOwner, expiresAt.takeIf { currentOwner != null }, ownerId, nowEpochMillis
+                )) {
                 return false
             }
             val values = ContentValues().apply {
