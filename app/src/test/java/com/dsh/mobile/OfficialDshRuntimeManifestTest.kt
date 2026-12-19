@@ -67,7 +67,7 @@ class OfficialDshRuntimeManifestTest {
     @Test fun rejectsLayerDigestIdentityMismatch() {
         val pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
         val rawKey = pair.public.encoded.takeLast(32).toByteArray()
-        val json = manifestJson(rawKey).replace("aaaaaaaaaaaa", "cccccccccccc")
+        val json = manifestJson(rawKey).replace("-" + "a".repeat(12), "-cccccccccccc")
         val bytes = json.toByteArray(Charsets.UTF_8)
         val signature = Signature.getInstance("Ed25519").run {
             initSign(pair.private)
