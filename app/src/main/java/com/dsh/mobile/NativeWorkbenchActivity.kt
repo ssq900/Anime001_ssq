@@ -753,7 +753,163 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             text = "降低上限不会删除历史任务；已保存的较大记录仍可在 16 MiB 支持范围内读取。"
             textSize = 11f; setTextColor(COLOR_MUTED); setPadding(0, dp(14), 0, 0)
         })
+
+        panel.addView(View(this).apply { setBackgroundColor(0xff2a3548.toInt()) },
+            LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(18); bottomMargin = dp(14) })
+        panel.addView(TextView(this).apply {
+            text = "官方本机 DSH Runtime"
+            textSize = 18f; setTextColor(COLOR_TEXT); setTypeface(null, Typeface.BOLD)
+        })
+        val runtimeInfo = runCatching { OfficialRuntimeRootfsInstaller(applicationContext).active() }.getOrNull()
+        panel.addView(TextView(this).apply {
+            text = when {
+                android.os.Build.VERSION.SDK_INT < 26 -> "当前 Android 版本低于 API 26，本机 PRoot Runtime 不可用。远程工作台仍可使用。"
+                runtimeInfo != null -> "已安装：${runtimeInfo.releaseId} · ${runtimeInfo.abi} · DSH ${runtimeInfo.manifest.harnessVersion}"
+                else -> "尚未安装。安装包内的 PRoot 原生库由 CI 从官方签名清单下载并校验。"
+            }
+            textSize = 12f; setTextColor(COLOR_MUTED); setPadding(0, dp(8), 0, dp(10))
+        })
+        panel.addView(Button(this).apply {
+            text = "下载并安装 / 更新官方 Runtime"; isAllCaps = false
+            setOnClickListener { installOfficialRuntime() }
+        }, LinearLayout.LayoutParams(-1, dp(46)))
+        panel.addView(Button(this).apply {
+            text = "启动本机 DSH ACP"; isAllCaps = false
+            setOnClickListener { startOfficialRuntime() }
+        }, LinearLayout.LayoutParams(-1, dp(46)))
+        panel.addView(Button(this).apply {
+            text = "停止本机运行时"; isAllCaps = false
+            setOnClickListener {
+                LocalRuntimeService.stop(this@NativeWorkbenchActivity)
+                status.text = "正在停止本机 DSH Runtime"
+            }
+        }, LinearLayout.LayoutParams(-1, dp(46)))
+        panel.addView(Button(this).apply {
+            text = "回滚到上一版 Runtime"; isAllCaps = false
+            setOnClickListener { rollbackOfficialRuntime() }
+        }, LinearLayout.LayoutParams(-1, dp(46)))
+        panel.addView(TextView(this).apply {
+            text = "本机模式默认使用 ask-before-commands。/root 用户数据独立保存在版本目录之外，更新 rootfs 不会覆盖它。"
+            textSize = 11f; setTextColor(COLOR_MUTED); setPadding(0, dp(8), 0, 0)
+        })
         content.addView(ScrollView(this).apply { addView(panel) }, LinearLayout.LayoutParams(-1, -1))
+    }
+
+
+    private fun installOfficialRuntime() {
+        if (android.os.Build.VERSION.SDK_INT < 26) {
+            showMessage("设备不支持", "官方本机 Runtime 需要 Android 8.0（API 26）或更高版本。")
+            return
+        }
+        val abi = android.os.Build.SUPPORTED_64_BIT_ABIS.firstOrNull {
+            it == "arm64-v8a" || it == "x86_64"
+        }
+        if (abi == null || !android.os.Process.is64Bit()) {
+            showMessage("设备 ABI 不支持", "官方 Runtime 目前只提供 arm64-v8a 和 x86_64 的 64 位 PRoot。此设备当前应用进程没有匹配的 64 位 ABI。")
+            return
+        }
+        status.text = "正在检查官方 Runtime 清单…"
+        worker.execute {
+            try {
+                val installer = OfficialRuntimeRootfsInstaller(applicationContext)
+                val downloaded = OfficialRuntimeAssetDownloader(applicationContext).download(
+                    abi = abi,
+                    appVersion = BuildConfig.VERSION_NAME,
+                    installedSequence = installer.installedSequence(),
+                    onProgress = { asset, done, total ->
+                        main.post { if (!isFinishing && !isDestroyed) status.text = "下载 $asset · $done / $total 字节" }
+                    }
+                )
+                val installed = installer.install(downloaded) { layer, entries, total, bytes ->
+                    main.post {
+                        if (!isFinishing && !isDestroyed) status.text = "解压 $layer · $entries / $total 项 · $bytes 字节"
+                    }
+                }
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "Runtime 已安装：${installed.releaseId} · ${installed.abi}"
+                        showTab(TAB_SETTINGS)
+                    }
+                }
+            } catch (failure: Throwable) {
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "Runtime 安装失败：${failure.message ?: "未知错误"}"
+                        showMessage("Runtime 安装失败", failure.message ?: "请检查网络、存储空间和官方签名。")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startOfficialRuntime() {
+        if (android.os.Build.VERSION.SDK_INT < 26) {
+            showMessage("设备不支持", "官方本机 Runtime 需要 Android 8.0（API 26）或更高版本。")
+            return
+        }
+        val installer = OfficialRuntimeRootfsInstaller(applicationContext)
+        val installed = runCatching { installer.active() }.getOrNull()
+        if (installed == null) {
+            showMessage("尚未安装 Runtime", "请先在设置中下载并安装官方 Runtime。")
+            return
+        }
+        val workspace = File(installed.workspaces, "default")
+        if (!workspace.exists() && !workspace.mkdirs()) {
+            showMessage("工作区不可用", "无法创建默认工作区目录。")
+            return
+        }
+        try {
+            OfficialRuntimeAcpLauncher(applicationContext, installed, installed.manifest)
+                .registerForegroundRuntime(workspace, onPermissionRequest = ::requestPermission)
+            LocalRuntimeService.start(this)
+            status.text = "正在启动 DSH ACP · ${installed.releaseId}"
+            awaitOfficialAcp(12)
+        } catch (failure: Throwable) {
+            status.text = "Runtime 启动失败：${failure.message ?: "未知错误"}"
+            showMessage("Runtime 启动失败", failure.message ?: "无法启动本机 DSH。")
+        }
+    }
+
+    private fun awaitOfficialAcp(attemptsRemaining: Int) {
+        main.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            val client = RuntimeServiceRegistry.activeClient
+            if (client != null) {
+                connectIfAvailable()
+            } else if (attemptsRemaining > 0) {
+                awaitOfficialAcp(attemptsRemaining - 1)
+            } else {
+                status.text = "Runtime 未能在限定时间内建立 ACP 会话，请查看前台服务通知。"
+            }
+        }, 1_000)
+    }
+
+    private fun rollbackOfficialRuntime() {
+        if (android.os.Build.VERSION.SDK_INT < 26) return
+        LocalRuntimeService.stop(this)
+        worker.execute {
+            try {
+                val restored = OfficialRuntimeRootfsInstaller(applicationContext).rollback()
+                val workspace = File(restored.workspaces, "default")
+                if (!workspace.exists()) workspace.mkdirs()
+                OfficialRuntimeAcpLauncher(applicationContext, restored, restored.manifest)
+                    .registerForegroundRuntime(workspace, onPermissionRequest = ::requestPermission)
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "已回滚至 ${restored.releaseId}，正在启动…"
+                        LocalRuntimeService.start(this)
+                        awaitOfficialAcp(12)
+                    }
+                }
+            } catch (failure: Throwable) {
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "Runtime 回滚失败：${failure.message ?: "未知错误"}"
+                        showMessage("Runtime 回滚失败", failure.message ?: "没有可用的上一版本。")
+                    }
+                }
+            }
+        }
     }
 
     private fun showResourceLimitEditor(title: String, currentValue: Int, minimum: Int, maximum: Int,
