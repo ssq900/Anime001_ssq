@@ -62,6 +62,39 @@ class AgentOrchestrationTest {
         assertEquals(AgentStepStatus.SUCCEEDED, task.steps.single().status)
     }
 
+    @Test fun testerVerdictMustMatchStructuredContract() {
+        val verdict = AgentQualityVerdictParser.parse(AgentRole.TESTER, """{"verdict":"FAIL","summary":"Tests failed","findings":["Empty input is not handled"]}""")
+        assertEquals(AgentQualityVerdictType.FAIL, verdict.type)
+        assertFalse(verdict.accepted)
+        assertTrue(runCatching { AgentQualityVerdictParser.parse(AgentRole.TESTER, """{"verdict":"APPROVE","summary":"ok"}""") }.isFailure)
+    }
+
+    @Test fun rejectedQualityGateSchedulesDeveloperReworkAndRewiresDownstream() {
+        val dev = AgentStep(id = "dev", role = AgentRole.DEVELOPER, title = "Implement", instruction = "Implement feature")
+        val review = AgentStep(id = "review", role = AgentRole.REVIEWER, title = "Review", instruction = "Review changes", dependencies = listOf("dev"))
+        val release = AgentStep(id = "release", role = AgentRole.GENERAL, title = "Release", instruction = "Summarize", dependencies = listOf("review"))
+        var task = AgentTaskReducer.plan(AgentTask(goal = "Ship feature"), listOf(dev, review, release))
+        task = AgentTaskReducer.start(task, "dev"); task = AgentTaskReducer.complete(task, "dev", "Implemented")
+        task = AgentTaskReducer.start(task, "review"); task = AgentTaskReducer.complete(task, "review", "review output")
+        val updated = AgentTaskReducer.scheduleQualityRework(task, "review", AgentQualityVerdict(AgentQualityVerdictType.REQUEST_CHANGES, "Fix edge case", listOf("Handle empty input")))
+        val rework = updated.steps.first { it.role == AgentRole.DEVELOPER && it.id != "dev" }
+        val nextReview = updated.steps.first { it.role == AgentRole.REVIEWER && it.id != "review" }
+        assertEquals(listOf("review"), rework.dependencies)
+        assertEquals(listOf(rework.id), nextReview.dependencies)
+        assertEquals(listOf(nextReview.id), updated.steps.first { it.id == "release" }.dependencies)
+        assertEquals(1, nextReview.qualityGateRound)
+    }
+
+    @Test fun qualityReworkStopsAfterConfiguredRoundLimit() {
+        val dev = AgentStep(id = "dev", role = AgentRole.DEVELOPER, title = "Implement", instruction = "Implement")
+        val gate = AgentStep(id = "test", role = AgentRole.TESTER, title = "Test", instruction = "Test", dependencies = listOf("dev"))
+        var task = AgentTaskReducer.plan(AgentTask(goal = "Verify"), listOf(dev, gate))
+        task = AgentTaskReducer.start(task, "dev"); task = AgentTaskReducer.complete(task, "dev", "done")
+        task = AgentTaskReducer.start(task, "test"); task = AgentTaskReducer.complete(task, "test", "evidence")
+        task = AgentTaskReducer.scheduleQualityRework(task, "test", AgentQualityVerdict(AgentQualityVerdictType.FAIL, "Still failing", emptyList()), 0)
+        assertEquals(AgentTaskStatus.FAILED, task.status)
+        assertEquals(AgentStepStatus.FAILED, task.steps.first { it.id == "test" }.status)
+    }
     @Test fun dependencyGraphMustBeAcyclicAndDependenciesRunFirst() {
         val a = AgentStep(id = "a", role = AgentRole.PLANNER, title = "Plan", instruction = "Create plan")
         val b = AgentStep(id = "b", role = AgentRole.DEVELOPER, title = "Build", instruction = "Implement", dependencies = listOf("a"))
