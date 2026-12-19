@@ -174,7 +174,7 @@ object AgentTaskReducer {
         require(acknowledgePossibleDuplicateEffects) { "Retry requires acknowledgement of possible duplicate side effects" }
         val updated = updateStep(task, stepId) { step ->
             require(step.status == AgentStepStatus.OUTCOME_UNKNOWN)
-            step.copy(status = AgentStepStatus.PENDING, error = "Operator authorized retry; previous attempt outcome was not verified.")
+            step.copy(status = AgentStepStatus.PENDING, acpSessionId = null, error = "Operator authorized retry; previous attempt outcome was not verified.")
         }
         return updated.copy(status = AgentTaskStatus.PLANNED)
     }
