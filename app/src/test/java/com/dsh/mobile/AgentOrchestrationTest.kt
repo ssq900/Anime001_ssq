@@ -20,6 +20,45 @@ class AgentOrchestrationTest {
         assertTrue(AgentExecutionLeasePolicy.canAcquire(null, null, "owner-a", 10_000L))
     }
 
+
+    @Test fun interruptedRunningStepBecomesOutcomeUnknownAndIsNotAutomaticallyResumable() {
+        val step = AgentStep(id = "write", role = AgentRole.DEVELOPER, title = "Write", instruction = "Modify files")
+        var task = AgentTaskReducer.plan(AgentTask(goal = "Recover safely"), listOf(step))
+        task = AgentTaskReducer.start(task, "write")
+        val executionId = task.steps.single().executionId
+        assertNotNull(executionId)
+        task = AgentTaskReducer.markOutcomeUnknown(task)
+        assertEquals(AgentStepStatus.OUTCOME_UNKNOWN, task.steps.single().status)
+        assertEquals(executionId, task.steps.single().executionId)
+        assertFalse(AgentTaskRecoveryPolicy.canResume(task, java.io.File(".").canonicalFile))
+    }
+
+    @Test fun ambiguousStepRequiresExplicitAcknowledgementBeforeRetry() {
+        var task = AgentTaskReducer.plan(
+            AgentTask(goal = "Avoid duplicate writes"),
+            listOf(AgentStep(id = "write", role = AgentRole.DEVELOPER, title = "Write", instruction = "Modify files"))
+        )
+        task = AgentTaskReducer.start(task, "write")
+        task = AgentTaskReducer.markOutcomeUnknown(task)
+        assertTrue(runCatching { AgentTaskReducer.retryUnknown(task, "write", false) }.isFailure)
+        task = AgentTaskReducer.retryUnknown(task, "write", true)
+        assertEquals(AgentStepStatus.PENDING, task.steps.single().status)
+        task = AgentTaskReducer.start(task, "write")
+        assertNotEquals(task.steps.single().executionId, null)
+    }
+
+    @Test fun verifiedAmbiguousStepCanBeResolvedWithoutReexecution() {
+        var task = AgentTaskReducer.plan(
+            AgentTask(goal = "Verify completed change"),
+            listOf(AgentStep(id = "write", role = AgentRole.DEVELOPER, title = "Write", instruction = "Modify files"))
+        )
+        task = AgentTaskReducer.start(task, "write")
+        task = AgentTaskReducer.markOutcomeUnknown(task)
+        task = AgentTaskReducer.resolveUnknownAsSucceeded(task, "write", "Verified expected file contents")
+        assertEquals(AgentTaskStatus.SUCCEEDED, task.status)
+        assertEquals(AgentStepStatus.SUCCEEDED, task.steps.single().status)
+    }
+
     @Test fun dependencyGraphMustBeAcyclicAndDependenciesRunFirst() {
         val a = AgentStep(id = "a", role = AgentRole.PLANNER, title = "Plan", instruction = "Create plan")
         val b = AgentStep(id = "b", role = AgentRole.DEVELOPER, title = "Build", instruction = "Implement", dependencies = listOf("a"))
