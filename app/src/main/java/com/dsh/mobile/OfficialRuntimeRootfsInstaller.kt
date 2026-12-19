@@ -57,6 +57,13 @@ class OfficialRuntimeRootfsInstaller(
         val stagingRoot = File(runtimeRoot, "staging")
         if (!versions.exists() && !versions.mkdirs()) throw IOException("Cannot create runtime versions directory")
         if (!stagingRoot.exists() && !stagingRoot.mkdirs()) throw IOException("Cannot create runtime staging directory")
+        require(stagingRoot.canonicalFile.parentFile == runtimeRoot) {
+            "Runtime staging directory escaped the private runtime root"
+        }
+        require(isDirectoryWithoutFollowingLinks(stagingRoot)) {
+            "Runtime staging path must be a real directory, not a symbolic link"
+        }
+        cleanupOrphanedStaging(stagingRoot)
 
         val versionName = manifest.releaseId + "-" + manifest.arch.abi
         require(versionName.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")))
@@ -289,6 +296,30 @@ class OfficialRuntimeRootfsInstaller(
             if (e.errno == android.system.OsConstants.ENOENT) null else throw IOException("Cannot inspect runtime path", e)
         }
 
+    /**
+     * Removes abandoned extraction directories left by a process killed during installation.
+     * Fresh staging trees are retained to avoid racing a concurrently running installer.
+     * Deletion uses lstat at every level and never follows symbolic links.
+     */
+    private fun cleanupOrphanedStaging(stagingRoot: File, nowMillis: Long = System.currentTimeMillis()) {
+        val entries = stagingRoot.listFiles() ?: return
+        entries.forEach { candidate ->
+            if (!candidate.name.matches(Regex("^\\\\..+-[0-9a-fA-F-]{36}$"))) return@forEach
+            val ageMillis = nowMillis - candidate.lastModified()
+            if (ageMillis < ORPHAN_STAGING_MAX_AGE_MILLIS) return@forEach
+            val stat = lstatOrNull(candidate) ?: return@forEach
+            if ((stat.st_mode and android.system.OsConstants.S_IFMT) != android.system.OsConstants.S_IFDIR) {
+                return@forEach
+            }
+            deleteTreeWithoutFollowingLinks(candidate)
+        }
+    }
+
+    private fun isDirectoryWithoutFollowingLinks(file: File): Boolean {
+        val stat = lstatOrNull(file) ?: return false
+        return (stat.st_mode and android.system.OsConstants.S_IFMT) == android.system.OsConstants.S_IFDIR
+    }
+
     private fun deleteTreeWithoutFollowingLinks(file: File) {
         val stat = try { Os.lstat(file.absolutePath) } catch (_: Exception) { null } ?: return
         if ((stat.st_mode and android.system.OsConstants.S_IFMT) == android.system.OsConstants.S_IFDIR) {
@@ -305,5 +336,6 @@ class OfficialRuntimeRootfsInstaller(
         private const val MANIFEST_FILE = "manifest.json"
         private const val SIGNATURE_FILE = "manifest.json.sig"
         private const val HEADROOM_BYTES = 128L * 1024 * 1024
+        private const val ORPHAN_STAGING_MAX_AGE_MILLIS = 24L * 60 * 60 * 1000
     }
 }
