@@ -26,7 +26,8 @@ class OfficialRuntimeRootfsInstaller(
         val versionDirectory: File,
         val rootfs: File,
         val home: File,
-        val workspaces: File
+        val workspaces: File,
+        val manifest: OfficialDshRuntimeManifest
     )
 
     fun install(
@@ -68,6 +69,8 @@ class OfficialRuntimeRootfsInstaller(
 
         var published = false
         try {
+            writeSynced(File(staging, MANIFEST_FILE), downloaded.manifestBytes)
+            writeSynced(File(staging, SIGNATURE_FILE), downloaded.signatureBase64.toByteArray(Charsets.US_ASCII))
             val directoryModes = LinkedHashMap<String, Int>()
             for (index in layers.indices) {
                 val layer = layers[index]
@@ -124,11 +127,12 @@ class OfficialRuntimeRootfsInstaller(
         val name = active ?: return null
         val dir = safeVersionDirectory(name) ?: return null
         val info = readRuntimeInfo(dir) ?: return null
+        val manifest = loadVerifiedManifest(dir, info) ?: return null
         val rootfs = File(dir, "rootfs")
         if (!rootfs.isDirectory) return null
         return InstalledRuntime(
             info.first, info.second, info.third, dir, rootfs,
-            File(runtimeRoot, "home"), File(runtimeRoot, "workspaces")
+            File(runtimeRoot, "home"), File(runtimeRoot, "workspaces"), manifest
         )
     }
 
@@ -138,6 +142,7 @@ class OfficialRuntimeRootfsInstaller(
         val prior = previous ?: throw IllegalStateException("No previous DSH runtime is available")
         val dir = safeVersionDirectory(prior) ?: throw IOException("Previous DSH runtime is missing")
         val info = readRuntimeInfo(dir) ?: throw IOException("Previous DSH runtime metadata is missing")
+        val manifest = loadVerifiedManifest(dir, info) ?: throw IOException("Previous DSH runtime manifest failed verification")
         val rootfs = File(dir, "rootfs")
         require(rootfs.isDirectory) { "Previous DSH rootfs is missing" }
         writePointer(active = prior, previous = active)
@@ -146,6 +151,19 @@ class OfficialRuntimeRootfsInstaller(
             File(runtimeRoot, "home"), File(runtimeRoot, "workspaces")
         )
     }
+
+    private fun loadVerifiedManifest(
+        directory: File,
+        info: Triple<String, Long, String>
+    ): OfficialDshRuntimeManifest? = runCatching {
+        val bytes = File(directory, MANIFEST_FILE).readBytes()
+        val signature = File(directory, SIGNATURE_FILE).readText(Charsets.US_ASCII).trim()
+        OfficialDshRuntimeManifest.verifyAndParse(
+            bytes, signature, info.third, BuildConfig.VERSION_NAME, info.second, false
+        ).also { manifest ->
+            require(manifest.releaseId == info.first && manifest.sequence == info.second)
+        }
+    }.getOrNull()
 
     private fun readRuntimeInfo(directory: File): Triple<String, Long, String>? {
         val file = File(directory, RUNTIME_INFO)
@@ -230,6 +248,8 @@ class OfficialRuntimeRootfsInstaller(
     companion object {
         private const val POINTER_FILE = "official-runtime-state"
         private const val RUNTIME_INFO = "runtime-info"
+        private const val MANIFEST_FILE = "manifest.json"
+        private const val SIGNATURE_FILE = "manifest.json.sig"
         private const val HEADROOM_BYTES = 128L * 1024 * 1024
     }
 }
