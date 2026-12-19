@@ -133,4 +133,21 @@ object RuntimeServiceRegistry {
     @Volatile var activeGuestWorkspace: String? = null
     @Volatile var activeRuntimeRoot: java.io.File? = null
     @Volatile var activeManifest: LocalRuntimeManifest? = null
+    @Volatile private var permissionRequestOwner: Any? = null
+    @Volatile var permissionRequestHandler: ((org.json.JSONObject) -> String)? = null
+        private set
+
+    @Synchronized
+    fun setPermissionRequestHandler(owner: Any, handler: (org.json.JSONObject) -> String) {
+        permissionRequestOwner = owner
+        permissionRequestHandler = handler
+    }
+
+    @Synchronized
+    fun clearPermissionRequestHandler(owner: Any) {
+        if (permissionRequestOwner === owner) {
+            permissionRequestOwner = null
+            permissionRequestHandler = null
+        }
+    }
 }
