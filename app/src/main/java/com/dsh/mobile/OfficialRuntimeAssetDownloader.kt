@@ -56,14 +56,25 @@ class OfficialRuntimeAssetDownloader(
         writeSynced(File(releaseDir, "manifest.json"), manifestBytes)
         writeSynced(File(releaseDir, "manifest.json.sig"), signature.toByteArray(Charsets.US_ASCII))
 
+        // Cache by signed layer identity so releases that keep Debian/Node unchanged do not
+        // download the same large base archive again.
         val archives = manifest.arch.layers.map { layer ->
-            val url = manifest.assetBaseUrl + layer.asset.file
-            val destination = File(releaseDir, layer.asset.file)
+            val layerDir = File(root, "layers/${abi}/${layer.id}").canonicalFile
+            require(layerDir.path.startsWith(root.path + File.separator)) {
+                "Runtime layer cache path escaped private storage"
+            }
+            if (!layerDir.exists() && !layerDir.mkdirs()) {
+                throw IOException("Cannot create runtime layer cache directory")
+            }
+            val destination = File(layerDir, layer.asset.file)
             if (destination.isFile && destination.length() == layer.asset.size &&
                 sha256(destination) == layer.asset.sha256) {
                 destination
             } else {
-                downloadAsset(url, destination, layer.asset.size, layer.asset.sha256, onProgress)
+                downloadAsset(
+                    manifest.assetBaseUrl + layer.asset.file,
+                    destination, layer.asset.size, layer.asset.sha256, onProgress
+                )
             }
         }
         return DownloadedRelease(manifest, manifestBytes, signature, releaseDir, archives)
