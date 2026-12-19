@@ -7,6 +7,7 @@ import android.system.Os
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.UUID
 
 /**
@@ -37,7 +38,15 @@ class OfficialRuntimeRootfsInstaller(
         check(android.os.Build.VERSION.SDK_INT >= 26) {
             "The official local PRoot runtime requires Android 8.0 or newer"
         }
-        val manifest = downloaded.manifest
+        val manifest = OfficialDshRuntimeManifest.verifyAndParse(
+            downloaded.manifestBytes,
+            downloaded.signatureBase64,
+            downloaded.manifest.arch.abi,
+            BuildConfig.VERSION_NAME,
+            null,
+            false
+        )
+        require(manifest == downloaded.manifest) { "Downloaded runtime manifest object does not match signed bytes" }
         val layers = manifest.arch.layers
         require(layers.size == 2 && layers[0].name == "base" && layers[1].name == "harness")
         require(downloaded.layerArchives.size == 2)
@@ -75,6 +84,7 @@ class OfficialRuntimeRootfsInstaller(
             for (index in layers.indices) {
                 val layer = layers[index]
                 val archive = downloaded.layerArchives[index]
+                verifyLayerArchive(archive, layer.asset)
                 val result = extractor.extractIntoRoot(archive, rootfs, layer)
                 directoryModes.putAll(result.directoryModes)
                 onProgress?.invoke(layer.name, result.entries, layer.entries, result.unpackedBytes)
@@ -176,6 +186,23 @@ class OfficialRuntimeRootfsInstaller(
         if (!releaseId.matches(Regex("^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}-[0-9]{1,3}$")) ||
             sequence <= 0 || abi !in setOf("arm64-v8a", "x86_64")) return null
         return Triple(releaseId, sequence, abi)
+    }
+
+    private fun verifyLayerArchive(file: File, asset: OfficialDshRuntimeManifest.FileAsset) {
+        require(file.isFile && file.name == asset.file && file.length() == asset.size) {
+            "Runtime layer archive size or name does not match the signed manifest"
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        require(actual == asset.sha256) { "Runtime layer SHA-256 changed after download" }
     }
 
     private fun pathExistsWithoutFollowingOutside(rootfs: File, guestPath: String): Boolean {
