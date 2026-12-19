@@ -323,8 +323,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 val updated = if (retry) {
                     AgentTaskReducer.retryUnknown(task, stepId, acknowledgePossibleDuplicateEffects = true)
                 } else {
-                    require(!verifiedOutput.isNullOrBlank()) { "请填写核实依据" }
-                    AgentTaskReducer.resolveUnknownAsSucceeded(task, stepId, verifiedOutput)
+                    val evidence = verifiedOutput?.takeIf { it.isNotBlank() } ?: error("请填写核实依据")
+                    AgentTaskReducer.resolveUnknownAsSucceeded(task, stepId, evidence)
                 }
                 store.save(updated)
                 main.post {
