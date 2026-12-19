@@ -911,7 +911,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 val workspace = File(restored.workspaces, "default")
                 if (!workspace.exists()) workspace.mkdirs()
                 OfficialRuntimeAcpLauncher(applicationContext, restored, restored.manifest)
-                    .registerForegroundRuntime(workspace, onPermissionRequest = ::requestPermission)
+                    .registerForegroundRuntime(workspace)
                 RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
                 main.post {
                     if (!isFinishing && !isDestroyed) {
