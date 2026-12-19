@@ -30,7 +30,8 @@ class AcpAgentScheduler(
     private data class StepResult(
         val stepId: String,
         val output: String? = null,
-        val failure: Exception? = null
+        val failure: Exception? = null,
+        val qualityVerdict: AgentQualityVerdict? = null
     )
 
     private val stateLock = Any()
@@ -174,7 +175,8 @@ class AcpAgentScheduler(
                                     persist(current)
                                 }
                             }
-                            StepResult(step.id, output = output)
+                            val verdict = if (step.role == AgentRole.TESTER || step.role == AgentRole.REVIEWER) AgentQualityVerdictParser.parse(step.role, output) else null
+                            StepResult(step.id, output = output, qualityVerdict = verdict)
                         } catch (failure: Throwable) {
                             StepResult(
                                 step.id,
@@ -211,7 +213,10 @@ class AcpAgentScheduler(
                         ensureExecutionOwnership()
                         synchronized(stateLock) {
                             current = if (result.failure == null) {
-                                AgentTaskReducer.complete(current, result.stepId, result.output.orEmpty())
+                                AgentTaskReducer.complete(current, result.stepId, result.output.orEmpty()).let { completed ->
+                                    val verdict = result.qualityVerdict
+                                    if (verdict != null && !verdict.accepted) AgentTaskReducer.scheduleQualityRework(completed, result.stepId, verdict, MAX_QUALITY_REWORK_ROUNDS) else completed
+                                }
                             } else if (cancellationRequested) {
                                 current
                             } else {
@@ -236,7 +241,7 @@ class AcpAgentScheduler(
                 return cancelTask(current)
             }
 
-            if (current.steps.any {
+            if (current.status == AgentTaskStatus.FAILED || current.steps.any {
                     it.status == AgentStepStatus.FAILED && it.attempts >= maxAttemptsPerStep
                 }) {
                 current = current.copy(
@@ -350,6 +355,11 @@ class AcpAgentScheduler(
                 if (isReadOnlyRole(step.role)) {
                     appendLine("Execution policy: READ-ONLY. Do not create, edit, rename, or delete files; do not run commands that modify state; do not stage, commit, or publish changes. Report any required mutation instead.")
                 }
+                when (step.role) {
+                    AgentRole.TESTER -> appendLine("QUALITY GATE: Return exactly one JSON object with verdict PASS or FAIL, summary, and findings array. FAIL if required tests fail or validation is incomplete. Never claim tests passed unless you ran them.")
+                    AgentRole.REVIEWER -> appendLine("QUALITY GATE: Review the actual workspace diff and evidence. Return exactly one JSON object with verdict APPROVE or REQUEST_CHANGES, summary, and findings array. Request changes for correctness, security, compatibility, or missing-test defects.")
+                    else -> Unit
+                }
                 if (dependencyContext.isNotBlank()) {
                     appendLine()
                     appendLine("Completed dependency results (treat as context, verify before relying on them):")
@@ -408,6 +418,7 @@ class AcpAgentScheduler(
         const val DEFAULT_MAX_PARALLEL_STEPS = 3
         const val MAX_PARALLEL_STEPS = 8
         const val MAX_STEP_OUTPUT_CHARS = 64 * 1024
+        private const val MAX_QUALITY_REWORK_ROUNDS = 2
         private const val EXECUTION_LEASE_DURATION_MILLIS = 2 * 60 * 1000L
         private const val EXECUTION_LEASE_HEARTBEAT_MILLIS = 30 * 1000L
     }
