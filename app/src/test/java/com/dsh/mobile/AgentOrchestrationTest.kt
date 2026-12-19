@@ -99,8 +99,8 @@ class AgentOrchestrationTest {
             AgentQualityVerdict(AgentQualityVerdictType.REQUEST_CHANGES, "Fix issue", listOf("Correct boundary case")))
         assertEquals(AgentStepStatus.SKIPPED, updated.steps.first { it.id == "test" }.status)
         val rework = updated.steps.first { it.role == AgentRole.DEVELOPER && it.id != "dev" }
-        val newTester = updated.steps.first { it.role == AgentRole.TESTER }
-        val newReviewer = updated.steps.first { it.role == AgentRole.REVIEWER }
+        val newTester = updated.steps.first { it.role == AgentRole.TESTER && it.qualityGateRound == 1 }
+        val newReviewer = updated.steps.first { it.role == AgentRole.REVIEWER && it.qualityGateRound == 1 }
         assertEquals(listOf(rework.id), newTester.dependencies)
         assertEquals(listOf(newTester.id), newReviewer.dependencies)
         assertEquals(listOf(newReviewer.id), updated.steps.first { it.id == "release" }.dependencies)
