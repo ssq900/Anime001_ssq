@@ -274,8 +274,15 @@ class AcpAgentScheduler(
         workspace: File,
         onSessionCreated: (String) -> Unit
     ): String {
-        val resumed = step.acpSessionId?.let {
-            runCatching { client.resumeSession(it, guestWorkspacePath ?: workspace.absolutePath) }.getOrNull()
+        val resumed = step.acpSessionId?.let { sessionId ->
+            runCatching {
+                client.resumeSession(sessionId, guestWorkspacePath ?: workspace.absolutePath)
+            }.getOrElse { failure ->
+                throw IllegalStateException(
+                    "Unable to resume the saved ACP session; the step will be retried in a fresh session",
+                    failure
+                )
+            }
         }
         val session = resumed ?: client.createSession(guestWorkspacePath ?: workspace.absolutePath).also { onSessionCreated(it.id) }
         if (resumed != null) onSessionCreated(session.id)
@@ -330,6 +337,9 @@ class AcpAgentScheduler(
                 output.toString().trim().let { value ->
                     if (outputTruncated) value + "\n\n[Output truncated at $maxStepOutputChars characters.]" else value
                 }
+            }
+            check(!outputTruncated) {
+                "Agent step output exceeded the $maxStepOutputChars character limit; refusing to pass partial output downstream"
             }
             check(result.isNotEmpty()) { "DSH ACP completed without an assistant message" }
             return result
