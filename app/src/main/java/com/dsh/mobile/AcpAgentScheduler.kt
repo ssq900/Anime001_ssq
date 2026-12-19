@@ -11,6 +11,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.UUID
 
 /**
  * Executes a planned task DAG using independent DSH ACP sessions.
@@ -37,6 +38,7 @@ class AcpAgentScheduler(
     private val executing = AtomicBoolean(false)
 
     @Volatile private var cancellationRequested = false
+    @Volatile private var executionLeaseLost = false
 
     init {
         require(maxAttemptsPerStep in 1..5)
@@ -46,9 +48,39 @@ class AcpAgentScheduler(
 
     fun execute(task: AgentTask, workspace: File): AgentTask {
         check(executing.compareAndSet(false, true)) { "This scheduler is already executing a task" }
+        val ownerId = UUID.randomUUID().toString()
+        var leaseAcquired = false
+        var heartbeat: java.util.concurrent.ScheduledExecutorService? = null
         try {
+            store?.let { taskStore ->
+                leaseAcquired = taskStore.acquireExecutionLease(
+                    task.id, ownerId, System.currentTimeMillis(), EXECUTION_LEASE_DURATION_MILLIS
+                )
+                check(leaseAcquired) { "This task is already owned by another active scheduler" }
+                executionLeaseLost = false
+                heartbeat = Executors.newSingleThreadScheduledExecutor { runnable ->
+                    Thread(runnable, "dsh-agent-lease").apply { isDaemon = true }
+                }.also { executor ->
+                    executor.scheduleAtFixedRate({
+                        val renewed = runCatching {
+                            taskStore.renewExecutionLease(
+                                task.id, ownerId, System.currentTimeMillis(), EXECUTION_LEASE_DURATION_MILLIS
+                            )
+                        }.getOrDefault(false)
+                        if (!renewed) {
+                            executionLeaseLost = true
+                            activeSessionIds.toList().forEach { sessionId ->
+                                runCatching { client.cancel(sessionId) }
+                            }
+                        }
+                    }, EXECUTION_LEASE_HEARTBEAT_MILLIS, EXECUTION_LEASE_HEARTBEAT_MILLIS, TimeUnit.MILLISECONDS)
+                }
+            }
             return executeInternal(task, workspace)
         } finally {
+            heartbeat?.shutdownNow()
+            if (leaseAcquired) runCatching { store?.releaseExecutionLease(task.id, ownerId) }
+            executionLeaseLost = false
             executing.set(false)
             activeSessionIds.clear()
         }
@@ -77,6 +109,7 @@ class AcpAgentScheduler(
         persist(current)
 
         while (true) {
+            ensureExecutionOwnership()
             if (cancellationRequested || Thread.currentThread().isInterrupted) {
                 return cancelTask(current)
             }
@@ -182,6 +215,7 @@ class AcpAgentScheduler(
                             continue
                         }
 
+                        ensureExecutionOwnership()
                         synchronized(stateLock) {
                             current = if (result.failure == null) {
                                 AgentTaskReducer.complete(current, result.stepId, result.output.orEmpty())
@@ -352,7 +386,14 @@ class AcpAgentScheduler(
 
     private fun isReadOnlyRole(role: AgentRole): Boolean = role in READ_ONLY_ROLES
 
+    private fun ensureExecutionOwnership() {
+        check(!executionLeaseLost) {
+            "Agent task execution lease was lost; stopping to prevent concurrent task mutation"
+        }
+    }
+
     private fun persist(task: AgentTask) {
+        ensureExecutionOwnership()
         store?.save(task)
         runCatching { onTaskChanged(task) }
     }
@@ -366,5 +407,7 @@ class AcpAgentScheduler(
         const val DEFAULT_MAX_PARALLEL_STEPS = 3
         const val MAX_PARALLEL_STEPS = 8
         const val MAX_STEP_OUTPUT_CHARS = 64 * 1024
+        private const val EXECUTION_LEASE_DURATION_MILLIS = 2 * 60 * 1000L
+        private const val EXECUTION_LEASE_HEARTBEAT_MILLIS = 30 * 1000L
     }
 }
