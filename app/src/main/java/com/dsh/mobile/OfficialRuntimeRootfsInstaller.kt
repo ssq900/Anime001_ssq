@@ -304,7 +304,7 @@ class OfficialRuntimeRootfsInstaller(
     private fun cleanupOrphanedStaging(stagingRoot: File, nowMillis: Long = System.currentTimeMillis()) {
         val entries = stagingRoot.listFiles() ?: return
         entries.forEach { candidate ->
-            if (!candidate.name.matches(Regex("^\\\\..+-[0-9a-fA-F-]{36}$"))) return@forEach
+            if (!candidate.name.matches(Regex("^\\..+-[0-9a-fA-F-]{36}$"))) return@forEach
             val ageMillis = nowMillis - candidate.lastModified()
             if (ageMillis < ORPHAN_STAGING_MAX_AGE_MILLIS) return@forEach
             val stat = lstatOrNull(candidate) ?: return@forEach
