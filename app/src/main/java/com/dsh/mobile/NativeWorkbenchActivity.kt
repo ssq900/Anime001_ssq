@@ -254,6 +254,45 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     setTextColor(COLOR_TEXT)
                     setPadding(dp(4), dp(3), 0, dp(3))
                 })
+                if (step.status == AgentStepStatus.OUTCOME_UNKNOWN) {
+                    card.addView(TextView(this).apply {
+                        text = "执行中断，外部操作可能已经生效。请先检查工作区或远端状态，再决定如何处理。"
+                        textSize = 11f
+                        setTextColor(COLOR_MUTED)
+                        setPadding(dp(4), dp(2), 0, dp(4))
+                    })
+                    card.addView(Button(this).apply {
+                        text = "我已核实完成，不再重跑"
+                        isAllCaps = false
+                        setOnClickListener {
+                            val evidence = EditText(this@NativeWorkbenchActivity).apply {
+                                hint = "填写核实依据，例如文件内容、提交记录或测试结果"
+                                minLines = 2
+                            }
+                            AlertDialog.Builder(this@NativeWorkbenchActivity)
+                                .setTitle("确认步骤已完成")
+                                .setMessage("只有在独立核实外部效果已完成后才确认。")
+                                .setView(evidence)
+                                .setNegativeButton("取消", null)
+                                .setPositiveButton("确认完成") { _, _ ->
+                                    resolveUnknownAgentStep(task.id, step.id, evidence.text.toString().trim(), false)
+                                }.show()
+                        }
+                    }, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(5) })
+                    card.addView(Button(this).apply {
+                        text = "确认重复副作用风险后重试"
+                        isAllCaps = false
+                        setOnClickListener {
+                            AlertDialog.Builder(this@NativeWorkbenchActivity)
+                                .setTitle("可能重复执行")
+                                .setMessage("上一次执行结果无法确认。重试可能重复写文件、提交或触发其他外部操作。请先检查状态；只有确认接受该风险后才继续。")
+                                .setNegativeButton("取消", null)
+                                .setPositiveButton("我接受风险，重试") { _, _ ->
+                                    resolveUnknownAgentStep(task.id, step.id, null, true)
+                                }.show()
+                        }
+                    }, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(5) })
+                }
             }
             val selectedWorkspace = RuntimeServiceRegistry.activeWorkspace
             if (selectedWorkspace != null && AgentTaskRecoveryPolicy.canResume(task, selectedWorkspace)) {
@@ -268,6 +307,37 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 })
             }
             content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+    }
+
+
+    private fun resolveUnknownAgentStep(taskId: String, stepId: String, verifiedOutput: String?, retry: Boolean) {
+        if (activeTaskScheduler != null) {
+            status.text = "当前仍有 Agent 任务执行，请先等待或取消"
+            return
+        }
+        agentWorker.execute {
+            val store = AgentTaskStore(applicationContext)
+            try {
+                val task = store.find(taskId) ?: error("任务记录不存在")
+                val updated = if (retry) {
+                    AgentTaskReducer.retryUnknown(task, stepId, acknowledgePossibleDuplicateEffects = true)
+                } else {
+                    require(!verifiedOutput.isNullOrBlank()) { "请填写核实依据" }
+                    AgentTaskReducer.resolveUnknownAsSucceeded(task, stepId, verifiedOutput)
+                }
+                store.save(updated)
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = if (retry) "已授权重试；请继续恢复任务" else "已记录人工核实结果"
+                        if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                    }
+                }
+            } catch (failure: Exception) {
+                main.post {
+                    if (!isFinishing && !isDestroyed) status.text = "处理未知执行结果失败：${failure.message ?: "未知错误"}"
+                }
+            } finally { store.close() }
         }
     }
 
