@@ -40,6 +40,7 @@ class OfficialRuntimeAcpLauncher(
             ) {
                 if (RuntimeServiceRegistry.activeClient === created) {
                     RuntimeServiceRegistry.activeClient = null
+                    RuntimeServiceRegistry.notifyClientLifecycleChanged()
                 }
             }
             try {
@@ -48,6 +49,7 @@ class OfficialRuntimeAcpLauncher(
                     "Official DSH ACP did not negotiate protocol version 1"
                 }
                 RuntimeServiceRegistry.activeClient = created
+                RuntimeServiceRegistry.notifyClientLifecycleChanged()
                 created
             } catch (failure: Throwable) {
                 created.close()
