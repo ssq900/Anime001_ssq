@@ -293,9 +293,9 @@ class OfficialRuntimeRootfsInstaller(
         val stat = try { Os.lstat(file.absolutePath) } catch (_: Exception) { null } ?: return
         if ((stat.st_mode and android.system.OsConstants.S_IFMT) == android.system.OsConstants.S_IFDIR) {
             file.listFiles()?.forEach { deleteTreeWithoutFollowingLinks(it) }
-            runCatching { Os.rmdir(file.absolutePath) }
+            runCatching { Os.remove(file.absolutePath) }
         } else {
-            runCatching { Os.unlink(file.absolutePath) }
+            runCatching { Os.remove(file.absolutePath) }
         }
     }
 
