@@ -29,8 +29,30 @@ class AcpAgentSchedulerConcurrencyTest {
             val result = AcpAgentScheduler(client, maxParallelSteps = 2).execute(task, workspace)
 
             assertEquals(AgentTaskStatus.SUCCEEDED, result.status)
+            assertEquals(workspace.canonicalPath, result.workspacePath)
             assertEquals(2, process.maxConcurrentPrompts.get())
             assertEquals(AgentStepStatus.SUCCEEDED, result.steps.first { it.id == "implement" }.status)
+        } finally {
+            client.close()
+            workspace.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun refusesToResumeTaskInDifferentWorkspace() {
+        val process = FakeAcpProcess()
+        val client = AcpStdioClient(process)
+        val workspace = Files.createTempDirectory("dsh-agent-workspace-binding").toFile()
+        try {
+            val task = AgentTaskReducer.plan(
+                AgentTask(goal = "Do not cross workspace boundaries", workspacePath = workspace.canonicalPath + "-other"),
+                listOf(AgentStep(role = AgentRole.GENERAL, title = "Inspect", instruction = "Inspect"))
+            )
+            val result = runCatching {
+                AcpAgentScheduler(client).execute(task, workspace)
+            }
+            assertEquals(true, result.isFailure)
+            assertEquals(0, process.maxConcurrentPrompts.get())
         } finally {
             client.close()
             workspace.deleteRecursively()
