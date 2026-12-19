@@ -89,6 +89,10 @@ class OfficialRuntimeRootfsInstaller(
                 "Official rootfs is missing ${manifest.entrypoint}"
             }
 
+            writeSynced(
+                File(staging, RUNTIME_INFO),
+                "${manifest.releaseId}\\n${manifest.sequence}\\n${manifest.arch.abi}\\n"
+            )
             Os.rename(staging.absolutePath, destination.absolutePath)
             published = true
 
@@ -113,15 +117,19 @@ class OfficialRuntimeRootfsInstaller(
         }
     }
 
+    fun installedSequence(): Long? = active()?.sequence
+
     fun active(): InstalledRuntime? {
         val (active, _) = readPointer()
         val name = active ?: return null
         val dir = safeVersionDirectory(name) ?: return null
+        val info = readRuntimeInfo(dir) ?: return null
         val rootfs = File(dir, "rootfs")
         if (!rootfs.isDirectory) return null
-        val home = File(runtimeRoot, "home")
-        val workspaces = File(runtimeRoot, "workspaces")
-        return InstalledRuntime(name.substringBeforeLast('-'), 0L, name.substringAfterLast('-'), dir, rootfs, home, workspaces)
+        return InstalledRuntime(
+            info.first, info.second, info.third, dir, rootfs,
+            File(runtimeRoot, "home"), File(runtimeRoot, "workspaces")
+        )
     }
 
     /** Explicit user rollback only; automatic updates never change this pointer backwards. */
@@ -129,13 +137,27 @@ class OfficialRuntimeRootfsInstaller(
         val (active, previous) = readPointer()
         val prior = previous ?: throw IllegalStateException("No previous DSH runtime is available")
         val dir = safeVersionDirectory(prior) ?: throw IOException("Previous DSH runtime is missing")
-        writePointer(active = prior, previous = active)
+        val info = readRuntimeInfo(dir) ?: throw IOException("Previous DSH runtime metadata is missing")
         val rootfs = File(dir, "rootfs")
         require(rootfs.isDirectory) { "Previous DSH rootfs is missing" }
+        writePointer(active = prior, previous = active)
         return InstalledRuntime(
-            prior.substringBeforeLast('-'), 0L, prior.substringAfterLast('-'),
-            dir, rootfs, File(runtimeRoot, "home"), File(runtimeRoot, "workspaces")
+            info.first, info.second, info.third, dir, rootfs,
+            File(runtimeRoot, "home"), File(runtimeRoot, "workspaces")
         )
+    }
+
+    private fun readRuntimeInfo(directory: File): Triple<String, Long, String>? {
+        val file = File(directory, RUNTIME_INFO)
+        if (!file.isFile) return null
+        val lines = file.readLines(Charsets.UTF_8)
+        if (lines.size != 3) return null
+        val releaseId = lines[0]
+        val sequence = lines[1].toLongOrNull() ?: return null
+        val abi = lines[2]
+        if (!releaseId.matches(Regex("^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}-[0-9]{1,3}$")) ||
+            sequence <= 0 || abi !in setOf("arm64-v8a", "x86_64")) return null
+        return Triple(releaseId, sequence, abi)
     }
 
     private fun pathExistsWithoutFollowingOutside(rootfs: File, guestPath: String): Boolean {
@@ -171,6 +193,13 @@ class OfficialRuntimeRootfsInstaller(
         return active to previous
     }
 
+    private fun writeSynced(file: File, value: String) {
+        FileOutputStream(file, false).use { output ->
+            output.write(value.toByteArray(Charsets.UTF_8))
+            output.fd.sync()
+        }
+    }
+
     private fun writePointer(active: String, previous: String?) {
         require(active.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")))
         require(previous == null || previous.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")))
@@ -200,6 +229,7 @@ class OfficialRuntimeRootfsInstaller(
 
     companion object {
         private const val POINTER_FILE = "official-runtime-state"
+        private const val RUNTIME_INFO = "runtime-info"
         private const val HEADROOM_BYTES = 128L * 1024 * 1024
     }
 }
