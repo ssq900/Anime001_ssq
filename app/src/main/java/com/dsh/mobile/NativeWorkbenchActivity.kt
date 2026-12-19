@@ -898,7 +898,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     if (!isFinishing && !isDestroyed) {
                         status.text = "已回滚至 ${restored.releaseId}，正在启动…"
                         LocalRuntimeService.start(this)
-                        awaitOfficialAcp(12)
+                        awaitOfficialAcp(45)
                     }
                 }
             } catch (failure: Throwable) {
