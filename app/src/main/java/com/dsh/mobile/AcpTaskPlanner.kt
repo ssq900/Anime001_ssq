@@ -20,14 +20,18 @@ class AcpTaskPlanner(
 
         val session = client.createSession(guestWorkspacePath ?: root.absolutePath)
         val output = StringBuilder()
+        @Volatile var outputTruncated = false
         val subscription = client.addSessionUpdateListener { params ->
             if (params.optString("sessionId") == session.id) {
                 val update = params.optJSONObject("update") ?: return@addSessionUpdateListener
                 if (update.optString("sessionUpdate") == "agent_message_chunk") {
                     val content = update.optJSONObject("content")
                     if (content?.optString("type") == "text") {
-                        if (output.length + content.optString("text").length <= MAX_PLAN_OUTPUT) {
-                            output.append(content.optString("text"))
+                        synchronized(output) {
+                            val chunk = content.optString("text")
+                            val remaining = MAX_PLAN_OUTPUT - output.length
+                            if (chunk.length > remaining) outputTruncated = true
+                            if (remaining > 0) output.append(chunk.take(remaining))
                         }
                     }
                 }
@@ -52,7 +56,10 @@ class AcpTaskPlanner(
             """.trimIndent()
             val response = client.prompt(session.id, prompt)
             check(response.optString("stopReason") != "cancelled") { "DSH cancelled task planning" }
-            val raw = output.toString().trim()
+            val raw = synchronized(output) { output.toString().trim() }
+            check(!outputTruncated) {
+                "DSH ACP plan exceeded the $MAX_PLAN_OUTPUT character limit; refusing to parse a partial plan"
+            }
             check(raw.isNotBlank()) { "DSH ACP returned no plan text" }
             return parsePlan(goal, raw)
         } finally {
