@@ -42,6 +42,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private var modelSettings: List<ModelSetting> = emptyList()
     private var modelButton: Button? = null
     private var activeTab = TAB_CHAT
+    private val permissionHandlerToken = Any()
     @Volatile private var activeTaskScheduler: AcpAgentScheduler? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -875,6 +876,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         try {
             OfficialRuntimeAcpLauncher(applicationContext, installed, installed.manifest)
                 .registerForegroundRuntime(workspace, onPermissionRequest = ::requestPermission)
+            RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
             LocalRuntimeService.start(this)
             status.text = "正在启动 DSH ACP · ${installed.releaseId}"
             awaitOfficialAcp(45)
@@ -908,6 +910,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 if (!workspace.exists()) workspace.mkdirs()
                 OfficialRuntimeAcpLauncher(applicationContext, restored, restored.manifest)
                     .registerForegroundRuntime(workspace, onPermissionRequest = ::requestPermission)
+                RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
                 main.post {
                     if (!isFinishing && !isDestroyed) {
                         status.text = "已回滚至 ${restored.releaseId}，正在启动…"
@@ -991,6 +994,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     private fun connectIfAvailable() {
+        if (session != null) return
         val client = RuntimeServiceRegistry.activeClient
         val workspace = RuntimeServiceRegistry.activeWorkspace
         if (client == null || workspace == null) {
@@ -1203,6 +1207,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         updateSubscription?.close()
+        RuntimeServiceRegistry.clearPermissionRequestHandler(permissionHandlerToken)
         RuntimeServiceRegistry.activeClient?.setPermissionRequestHandler { "reject-once" }
         val active = session
         val client = RuntimeServiceRegistry.activeClient
