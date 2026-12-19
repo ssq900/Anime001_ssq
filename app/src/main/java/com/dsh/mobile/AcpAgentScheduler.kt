@@ -61,7 +61,17 @@ class AcpAgentScheduler(
         val root = workspace.canonicalFile
         require(root.isDirectory && root.canRead()) { "Workspace is unavailable" }
 
-        var current = task
+        val canonicalWorkspacePath = root.canonicalPath
+        require(task.workspacePath == null ||
+            runCatching { File(task.workspacePath).canonicalPath }.getOrNull() == canonicalWorkspacePath
+        ) { "Task is bound to a different workspace; refusing to resume it here" }
+
+        var current = if (task.workspacePath == null) {
+            task.copy(
+                workspacePath = canonicalWorkspacePath,
+                updatedAtEpochMillis = System.currentTimeMillis()
+            )
+        } else task
         cancellationRequested = false
         activeSessionIds.clear()
         persist(current)
