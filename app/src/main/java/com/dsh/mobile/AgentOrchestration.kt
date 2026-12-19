@@ -4,10 +4,10 @@ import java.util.UUID
 
 enum class AgentRole { PLANNER, RESEARCHER, DEVELOPER, TESTER, REVIEWER, GENERAL }
 enum class AgentTaskStatus { DRAFT, PLANNED, RUNNING, WAITING_APPROVAL, SUCCEEDED, FAILED, CANCELLED }
-enum class AgentStepStatus { PENDING, RUNNING, WAITING_APPROVAL, SUCCEEDED, FAILED, SKIPPED }
+enum class AgentStepStatus { PENDING, RUNNING, WAITING_APPROVAL, OUTCOME_UNKNOWN, SUCCEEDED, FAILED, SKIPPED }
 enum class ToolRisk { READ_ONLY, WORKSPACE_WRITE, EXECUTION, NETWORK, PUBLISH }
 
-data class AgentStep(val id: String = UUID.randomUUID().toString(), val role: AgentRole, val title: String, val instruction: String, val dependencies: List<String> = emptyList(), val status: AgentStepStatus = AgentStepStatus.PENDING, val attempts: Int = 0, val output: String? = null, val error: String? = null, val acpSessionId: String? = null) {
+data class AgentStep(val id: String = UUID.randomUUID().toString(), val role: AgentRole, val title: String, val instruction: String, val dependencies: List<String> = emptyList(), val status: AgentStepStatus = AgentStepStatus.PENDING, val attempts: Int = 0, val output: String? = null, val error: String? = null, val acpSessionId: String? = null, val executionId: String? = null) {
     init { require(title.isNotBlank() && instruction.isNotBlank()); require(attempts >= 0) }
 }
 
@@ -133,12 +133,51 @@ object AgentTaskReducer {
         require(task.status == AgentTaskStatus.PLANNED || task.status == AgentTaskStatus.RUNNING)
         require(step.status == AgentStepStatus.PENDING || step.status == AgentStepStatus.FAILED)
         require(step.dependencies.all { dependency -> task.steps.first { it.id == dependency }.status == AgentStepStatus.SUCCEEDED }) { "Step dependencies are not complete" }
-        step.copy(status = AgentStepStatus.RUNNING, attempts = step.attempts + 1, error = null)
+        step.copy(status = AgentStepStatus.RUNNING, attempts = step.attempts + 1, error = null, executionId = UUID.randomUUID().toString())
     }.copy(status = AgentTaskStatus.RUNNING)
 
     fun waitingApproval(task: AgentTask, stepId: String): AgentTask = updateStep(task, stepId) { step ->
         require(step.status == AgentStepStatus.RUNNING); step.copy(status = AgentStepStatus.WAITING_APPROVAL)
     }.copy(status = AgentTaskStatus.WAITING_APPROVAL)
+
+    /** Marks an interrupted RUNNING attempt as ambiguous; it must never be replayed automatically. */
+    fun markOutcomeUnknown(task: AgentTask): AgentTask {
+        val unknown = task.steps.any { it.status == AgentStepStatus.RUNNING }
+        if (!unknown) return task
+        return task.copy(
+            steps = task.steps.map { step ->
+                if (step.status == AgentStepStatus.RUNNING) step.copy(
+                    status = AgentStepStatus.OUTCOME_UNKNOWN,
+                    error = "Execution was interrupted; external side effects may have completed. Verify before retrying."
+                ) else step
+            },
+            status = AgentTaskStatus.RUNNING,
+            updatedAtEpochMillis = now()
+        )
+    }
+
+    /** Explicit operator resolution after independently verifying the step's external effects. */
+    fun resolveUnknownAsSucceeded(task: AgentTask, stepId: String, verifiedOutput: String): AgentTask {
+        require(verifiedOutput.isNotBlank())
+        val updated = updateStep(task, stepId) { step ->
+            require(step.status == AgentStepStatus.OUTCOME_UNKNOWN)
+            step.copy(status = AgentStepStatus.SUCCEEDED, output = verifiedOutput, error = null)
+        }
+        return updated.copy(
+            status = if (updated.steps.all { it.status == AgentStepStatus.SUCCEEDED || it.status == AgentStepStatus.SKIPPED })
+                AgentTaskStatus.SUCCEEDED else AgentTaskStatus.PLANNED
+        )
+    }
+
+    /** Explicitly retries an ambiguous attempt only after the caller acknowledges possible duplicate side effects. */
+    fun retryUnknown(task: AgentTask, stepId: String, acknowledgePossibleDuplicateEffects: Boolean): AgentTask {
+        require(acknowledgePossibleDuplicateEffects) { "Retry requires acknowledgement of possible duplicate side effects" }
+        val updated = updateStep(task, stepId) { step ->
+            require(step.status == AgentStepStatus.OUTCOME_UNKNOWN)
+            step.copy(status = AgentStepStatus.PENDING, error = "Operator authorized retry; previous attempt outcome was not verified.")
+        }
+        return updated.copy(status = AgentTaskStatus.PLANNED)
+    }
 
     fun complete(task: AgentTask, stepId: String, output: String): AgentTask {
         require(output.isNotBlank())
@@ -190,7 +229,7 @@ object AgentTaskRecoveryPolicy {
         val currentPath = runCatching { workspace.canonicalPath }.getOrNull() ?: return false
         if (runCatching { java.io.File(savedPath).canonicalPath }.getOrNull() != currentPath) return false
         return task.steps.any { step ->
-            (step.status == AgentStepStatus.PENDING || step.status == AgentStepStatus.RUNNING ||
+            (step.status == AgentStepStatus.PENDING ||
                 (step.status == AgentStepStatus.FAILED && step.attempts < maxAttemptsPerStep)) &&
                 step.dependencies.all { dependencyId ->
                     task.steps.firstOrNull { it.id == dependencyId }?.status == AgentStepStatus.SUCCEEDED
