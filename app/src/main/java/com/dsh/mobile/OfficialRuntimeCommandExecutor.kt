@@ -47,7 +47,7 @@ class OfficialRuntimeCommandExecutor(
 
     override fun execute(commandLine: String, timeoutSeconds: Long): WorkspaceCommandResult {
         require(timeoutSeconds in 1..120) { "Command timeout is invalid" }
-        val tokens = tokenize(commandLine)
+        writeSynced(resolver, buildResolver()) // Refresh DNS before each short-lived guest command.\n        val tokens = tokenize(commandLine)
         require(tokens.isNotEmpty()) { "Enter a command" }
         val executable = EXECUTABLES[tokens.first()]
             ?: throw IllegalArgumentException("Command is not in the official Runtime workbench allowlist")
