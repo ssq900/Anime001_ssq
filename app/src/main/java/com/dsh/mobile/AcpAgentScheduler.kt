@@ -76,7 +76,10 @@ class AcpAgentScheduler(
                     }, EXECUTION_LEASE_HEARTBEAT_MILLIS, EXECUTION_LEASE_HEARTBEAT_MILLIS, TimeUnit.MILLISECONDS)
                 }
             }
-            return executeInternal(task, workspace)
+            // The caller may hold a stale UI snapshot. Once ownership is acquired,
+            // reload the durable task so a previously completed task cannot be replayed.
+            val authoritativeTask = store?.find(task.id) ?: task
+            return executeInternal(authoritativeTask, workspace)
         } finally {
             heartbeat?.shutdownNow()
             if (leaseAcquired) runCatching { store?.releaseExecutionLease(task.id, ownerId) }
