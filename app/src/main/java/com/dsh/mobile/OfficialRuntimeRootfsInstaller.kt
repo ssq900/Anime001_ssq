@@ -58,13 +58,6 @@ class OfficialRuntimeRootfsInstaller(
         if (!versions.exists() && !versions.mkdirs()) throw IOException("Cannot create runtime versions directory")
         if (!stagingRoot.exists() && !stagingRoot.mkdirs()) throw IOException("Cannot create runtime staging directory")
 
-        val totalExpanded = layers.sumOf { it.unpackedSize }
-        val required = totalExpanded + totalExpanded * 3 / 10 + HEADROOM_BYTES
-        val available = StatFs(runtimeRoot.absolutePath).availableBytes
-        if (available < required) {
-            throw IOException("Not enough free space for DSH runtime: need $required bytes, have $available")
-        }
-
         val versionName = manifest.releaseId + "-" + manifest.arch.abi
         require(versionName.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")))
         val destination = File(versions, versionName)
@@ -80,6 +73,8 @@ class OfficialRuntimeRootfsInstaller(
                 val workspaces = File(runtimeRoot, "workspaces")
                 if (!home.exists() && !home.mkdirs()) throw IOException("Cannot create persistent DSH home")
                 if (!workspaces.exists() && !workspaces.mkdirs()) throw IOException("Cannot create persistent workspaces")
+                Os.chmod(home.absolutePath, 0x1c0)
+                Os.chmod(workspaces.absolutePath, 0x1c0)
                 val pointer = readPointer()
                 writePointer(active = versionName, previous = pointer.first?.takeIf { it != versionName } ?: pointer.second)
                 return InstalledRuntime(
@@ -89,6 +84,13 @@ class OfficialRuntimeRootfsInstaller(
             }
             throw IOException("A conflicting or incomplete directory already uses this Runtime release ID")
         }
+        val totalExpanded = layers.sumOf { it.unpackedSize }
+        val required = totalExpanded + totalExpanded * 3 / 10 + HEADROOM_BYTES
+        val available = StatFs(runtimeRoot.absolutePath).availableBytes
+        if (available < required) {
+            throw IOException("Not enough free space for DSH runtime: need $required bytes, have $available")
+        }
+
         val staging = File(stagingRoot, ".$versionName-${UUID.randomUUID()}")
         if (!staging.mkdir()) throw IOException("Cannot create DSH rootfs staging directory")
         val rootfs = File(staging, "rootfs")
