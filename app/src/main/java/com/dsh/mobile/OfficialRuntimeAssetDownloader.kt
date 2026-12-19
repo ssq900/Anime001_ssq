@@ -22,6 +22,8 @@ class OfficialRuntimeAssetDownloader(
 ) {
     data class DownloadedRelease(
         val manifest: OfficialDshRuntimeManifest,
+        val manifestBytes: ByteArray,
+        val signatureBase64: String,
         val releaseDirectory: File,
         val layerArchives: List<File>
     )
@@ -51,6 +53,8 @@ class OfficialRuntimeAssetDownloader(
         if (!releaseDir.exists() && !releaseDir.mkdirs()) {
             throw IOException("Cannot create runtime release directory")
         }
+        writeSynced(File(releaseDir, "manifest.json"), manifestBytes)
+        writeSynced(File(releaseDir, "manifest.json.sig"), signature.toByteArray(Charsets.US_ASCII))
 
         val archives = manifest.arch.layers.map { layer ->
             val url = manifest.assetBaseUrl + layer.asset.file
@@ -62,7 +66,7 @@ class OfficialRuntimeAssetDownloader(
                 downloadAsset(url, destination, layer.asset.size, layer.asset.sha256, onProgress)
             }
         }
-        return DownloadedRelease(manifest, releaseDir, archives)
+        return DownloadedRelease(manifest, manifestBytes, signature, releaseDir, archives)
     }
 
     private fun getBytes(url: String, maxBytes: Int): ByteArray {
@@ -135,6 +139,10 @@ class OfficialRuntimeAssetDownloader(
             part.delete()
             throw failure
         }
+    }
+
+    private fun writeSynced(file: File, bytes: ByteArray) {
+        FileOutputStream(file, false).use { output -> output.write(bytes); output.fd.sync() }
     }
 
     private fun sha256(file: File): String {
