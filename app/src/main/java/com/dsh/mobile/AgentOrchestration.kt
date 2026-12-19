@@ -100,7 +100,7 @@ object AgentTaskReducer {
         require(task.status == AgentTaskStatus.DRAFT); require(steps.isNotEmpty() && steps.size <= 64)
         val ids = steps.map { it.id }.toSet()
         require(ids.size == steps.size) { "Duplicate step IDs" }
-        require(steps.all { it.id.isNotBlank() && it.length <= 64 }) { "Invalid step ID" }
+        require(steps.all { it.id.isNotBlank() && it.id.length <= 64 }) { "Invalid step ID" }
         steps.forEach { step ->
             require(step.dependencies.size == step.dependencies.toSet().size) {
                 "Duplicate dependencies for step ${step.id}"
