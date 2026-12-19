@@ -381,26 +381,40 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         }
     }
 
-    private fun workspaceContext(): Triple<java.io.File, java.io.File, LocalRuntimeManifest>? {
-        val workspace = RuntimeServiceRegistry.activeWorkspace ?: return null
+    private fun workspaceDirectory(): File? = runCatching {
+        RuntimeServiceRegistry.activeWorkspace?.canonicalFile?.also {
+            require(it.isDirectory && it.canRead())
+        }
+    }.getOrNull()
+
+    private fun workspaceCommandContext(): Pair<File, WorkspaceCommandRunner>? {
+        val workspace = workspaceDirectory() ?: return null
         val runtimeRoot = RuntimeServiceRegistry.activeRuntimeRoot ?: return null
-        val manifest = RuntimeServiceRegistry.activeManifest ?: return null
         return runCatching {
-            val canonicalWorkspace = workspace.canonicalFile
             val canonicalRoot = runtimeRoot.canonicalFile
-            require(canonicalWorkspace.isDirectory && canonicalWorkspace.canRead())
             require(canonicalRoot.isDirectory && canonicalRoot.canRead())
-            Triple(canonicalWorkspace, canonicalRoot, manifest)
+            val legacyManifest = RuntimeServiceRegistry.activeManifest
+            val runner: WorkspaceCommandRunner = if (legacyManifest != null) {
+                WorkspaceCommandExecutor(canonicalRoot, legacyManifest, workspace)
+            } else {
+                val official = OfficialRuntimeRootfsInstaller(applicationContext).active()
+                    ?: throw IllegalStateException("Verified official Runtime is not active")
+                require(official.rootfs.canonicalFile == canonicalRoot) {
+                    "Active Runtime changed; reconnect before using workspace tools"
+                }
+                OfficialRuntimeCommandExecutor(applicationContext, official, workspace)
+            }
+            workspace to runner
         }.getOrNull()
     }
 
     private fun buildTerminal() {
-        val context = workspaceContext()
+        val context = workspaceCommandContext()
         if (context == null) {
-            showUnavailable("受限终端", "本机运行时或工作区尚未启动。终端仅执行签名清单白名单中的程序，不提供 Shell、管道或重定向。")
+            showUnavailable("受限终端", "本机官方 Runtime 或工作区尚未启动。终端通过 PRoot 执行受限工具，不提供 Shell、管道或重定向。")
             return
         }
-        val (workspace, root, manifest) = context
+        val (workspace, commandRunner) = context
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         panel.addView(TextView(this).apply {
             text = "命令直接执行，不经过 Shell；每条命令都需要单独确认。PRoot 不是安全沙箱，请只在可信工作区执行代码。"
@@ -437,7 +451,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     .setPositiveButton("批准并执行") { _, _ ->
                         output.append("\n$ $line\n")
                         worker.execute {
-                            val result = runCatching { WorkspaceCommandExecutor(root, manifest, workspace).execute(line) }
+                            val result = runCatching { commandRunner.execute(line) }
                             main.post {
                                 output.append(result.fold(
                                     { it.output + "\n退出码：" + it.exitCode +
@@ -457,12 +471,11 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     private fun buildFiles() {
-        val context = workspaceContext()
-        if (context == null) {
+        val workspace = workspaceDirectory()
+        if (workspace == null) {
             showUnavailable("文件", "本机运行时或工作区尚未启动。文件访问只允许当前工作区目录，不跟随符号链接。")
             return
         }
-        val (workspace, _, _) = context
         val files = runCatching { WorkspaceFileService(workspace) }.getOrElse {
             showUnavailable("文件", it.message ?: "工作区不可用")
             return
@@ -595,13 +608,13 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     private fun buildGit() {
-        val context = workspaceContext()
+        val context = workspaceCommandContext()
         if (context == null) {
-            showUnavailable("Git", "本机运行时或工作区尚未启动。Git 使用签名清单中的 git 可执行文件，不会调用 Shell。")
+            showUnavailable("Git", "本机官方 Runtime 或工作区尚未启动。Git 通过官方 PRoot Runtime 执行。")
             return
         }
-        val (workspace, root, manifest) = context
-        val git = WorkspaceGitService(WorkspaceCommandExecutor(root, manifest, workspace))
+        val (workspace, commandRunner) = context
+        val git = WorkspaceGitService(commandRunner)
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val output = TextView(this).apply {
             text = "点击刷新读取真实 Git 状态。"
