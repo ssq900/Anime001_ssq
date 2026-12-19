@@ -34,7 +34,7 @@ class OfficialRuntimeAcpLauncher(
             created = launch(
                 canonicalWorkspace,
                 onSessionUpdate,
-                onPermissionRequest,
+                { params -> RuntimeServiceRegistry.permissionRequestHandler?.invoke(params) ?: "reject-once" },
                 onStderr
             ) {
                 if (RuntimeServiceRegistry.activeClient === created) {
