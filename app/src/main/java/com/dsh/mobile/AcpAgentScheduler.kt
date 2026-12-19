@@ -23,7 +23,8 @@ class AcpAgentScheduler(
     private val maxAttemptsPerStep: Int = 2,
     private val onTaskChanged: (AgentTask) -> Unit = {},
     private val maxParallelSteps: Int = DEFAULT_MAX_PARALLEL_STEPS,
-    private val maxStepOutputChars: Int = AgentResourceLimits.DEFAULT_MAX_STEP_OUTPUT_CHARS
+    private val maxStepOutputChars: Int = AgentResourceLimits.DEFAULT_MAX_STEP_OUTPUT_CHARS,
+    private val guestWorkspacePath: String? = null
 ) {
     private data class StepResult(
         val stepId: String,
@@ -264,9 +265,9 @@ class AcpAgentScheduler(
         onSessionCreated: (String) -> Unit
     ): String {
         val resumed = step.acpSessionId?.let {
-            runCatching { client.resumeSession(it, workspace.absolutePath) }.getOrNull()
+            runCatching { client.resumeSession(it, guestWorkspacePath ?: workspace.absolutePath) }.getOrNull()
         }
-        val session = resumed ?: client.createSession(workspace.absolutePath).also { onSessionCreated(it.id) }
+        val session = resumed ?: client.createSession(guestWorkspacePath ?: workspace.absolutePath).also { onSessionCreated(it.id) }
         if (resumed != null) onSessionCreated(session.id)
 
         val output = StringBuilder()
