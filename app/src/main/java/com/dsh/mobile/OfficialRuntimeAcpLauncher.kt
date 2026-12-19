@@ -21,7 +21,6 @@ class OfficialRuntimeAcpLauncher(
     fun registerForegroundRuntime(
         workspace: File,
         onSessionUpdate: (JSONObject) -> Unit = {},
-        onPermissionRequest: (JSONObject) -> String = { "reject-once" },
         onStderr: (String) -> Unit = {}
     ) {
         val canonicalWorkspace = validateWorkspace(workspace)
