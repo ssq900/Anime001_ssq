@@ -69,7 +69,25 @@ class OfficialRuntimeRootfsInstaller(
         require(versionName.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")))
         val destination = File(versions, versionName)
         if (lstatOrNull(destination) != null) {
-            throw IOException("This official DSH runtime release is already installed")
+            val existing = safeVersionDirectory(versionName)
+            val existingInfo = existing?.let(::readRuntimeInfo)
+            val existingManifest = if (existing != null && existingInfo != null) {
+                loadVerifiedManifest(existing, existingInfo)
+            } else null
+            if (existing != null && existingInfo != null && existingManifest == manifest &&
+                File(existing, "rootfs").isDirectory) {
+                val home = File(runtimeRoot, "home")
+                val workspaces = File(runtimeRoot, "workspaces")
+                if (!home.exists() && !home.mkdirs()) throw IOException("Cannot create persistent DSH home")
+                if (!workspaces.exists() && !workspaces.mkdirs()) throw IOException("Cannot create persistent workspaces")
+                val pointer = readPointer()
+                writePointer(active = versionName, previous = pointer.first?.takeIf { it != versionName } ?: pointer.second)
+                return InstalledRuntime(
+                    manifest.releaseId, manifest.sequence, manifest.arch.abi,
+                    existing, File(existing, "rootfs"), home, workspaces, manifest
+                )
+            }
+            throw IOException("A conflicting or incomplete directory already uses this Runtime release ID")
         }
         val staging = File(stagingRoot, ".$versionName-${UUID.randomUUID()}")
         if (!staging.mkdir()) throw IOException("Cannot create DSH rootfs staging directory")
