@@ -191,6 +191,8 @@ class OfficialRuntimeAcpLauncher(
         }
     }
 
+    companion object { private const val GUEST_WORKSPACE = "/workspace" }
+
     private fun writeSynced(file: File, text: String) {
         FileOutputStream(file, false).use { output ->
             output.write(text.toByteArray(Charsets.UTF_8))
