@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgentOrchestrationTest {
+    @Test fun activeExecutionLeaseCannotBeStolen() {
+        assertFalse(AgentExecutionLeasePolicy.canAcquire("owner-a", 20_000L, "owner-b", 10_000L))
+    }
+
+    @Test fun expiredExecutionLeaseCanBeReclaimed() {
+        assertTrue(AgentExecutionLeasePolicy.canAcquire("owner-a", 9_999L, "owner-b", 10_000L))
+    }
+
+    @Test fun currentOwnerCanReacquireItsLease() {
+        assertTrue(AgentExecutionLeasePolicy.canAcquire("owner-a", 20_000L, "owner-a", 10_000L))
+    }
+
+    @Test fun missingExecutionLeaseCanBeClaimed() {
+        assertTrue(AgentExecutionLeasePolicy.canAcquire(null, null, "owner-a", 10_000L))
+    }
+
     @Test fun dependencyGraphMustBeAcyclicAndDependenciesRunFirst() {
         val a = AgentStep(id = "a", role = AgentRole.PLANNER, title = "Plan", instruction = "Create plan")
         val b = AgentStep(id = "b", role = AgentRole.DEVELOPER, title = "Build", instruction = "Implement", dependencies = listOf("a"))
