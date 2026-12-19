@@ -47,6 +47,33 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
         writableDatabase.insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    /**
+     * Persists scheduler state only while the caller still owns a non-expired lease.
+     * Lease verification and task update share one SQLite transaction, closing the
+     * check-then-write race between a heartbeat and a competing scheduler.
+     */
+    @Synchronized
+    fun saveOwned(task: AgentTask, ownerId: String): Boolean {
+        require(task.id.isNotBlank() && ownerId.isNotBlank())
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val ownsLiveLease = db.query(
+                EXECUTION_LEASE_TABLE,
+                arrayOf("owner_id"),
+                "task_id = ? AND owner_id = ? AND expires_at > ?",
+                arrayOf(task.id, ownerId, System.currentTimeMillis().toString()),
+                null, null, null, "1"
+            ).use { it.moveToFirst() }
+            if (!ownsLiveLease) return false
+            save(task)
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     @Synchronized
     fun find(taskId: String): AgentTask? {
         readableDatabase.query(
