@@ -56,12 +56,19 @@ class OfficialRuntimeCommandExecutor(
         }
         require(tokens.none { it.contains('\u0000') }) { "Command contains a NUL byte" }
 
+        val root = runtime.rootfs.canonicalFile
+        val guestExecutable = File(root, executable.removePrefix("/")).canonicalFile
+        require(guestExecutable.path.startsWith(root.path + File.separator) &&
+            guestExecutable.isFile && guestExecutable.canExecute()) {
+            "Guest executable is missing or escapes the verified root filesystem"
+        }
+
         val args = arrayListOf(
             proot.absolutePath,
             "--kill-on-exit", "--link2symlink", "-0", "-r", runtime.rootfs.absolutePath,
             "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/proc/self/fd:/dev/fd",
             "-b", "${File(runtime.rootfs, "tmp").absolutePath}:/dev/shm",
-            "-b", "${resolver.absolutePath}:/etc/resolv.conf",
+            "-b", "${resolver.absolutePath}:${runtime.manifest.resolvConf}",
             "-b", "${runtime.home.absolutePath}:/root",
             "-b", "${runtime.workspaces.absolutePath}:/workspaces",
             "-b", "${workspace.absolutePath}:/workspace",
