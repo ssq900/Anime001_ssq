@@ -18,6 +18,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import java.io.Closeable
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -34,13 +35,15 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private lateinit var messages: LinearLayout
     private lateinit var scroll: ScrollView
     private lateinit var composer: EditText
-    private var session: AcpStdioClient.Session? = null
+    @Volatile private var session: AcpStdioClient.Session? = null
+    @Volatile private var connectingClient: AcpStdioClient? = null
     private var updateSubscription: Closeable? = null
     private var assistantMessage: TextView? = null
     private var approvalCount = 0
     private var modelSettings: List<ModelSetting> = emptyList()
     private var modelButton: Button? = null
     private var activeTab = TAB_CHAT
+    private val permissionHandlerToken = Any()
     @Volatile private var activeTaskScheduler: AcpAgentScheduler? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,6 +51,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         window.statusBarColor = COLOR_BG
         window.navigationBarColor = COLOR_BG
         buildInterface()
+        RuntimeServiceRegistry.setClientLifecycleListener(permissionHandlerToken) { handleRuntimeClientLifecycleChanged() }
         connectIfAvailable()
     }
 
@@ -250,6 +254,45 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     setTextColor(COLOR_TEXT)
                     setPadding(dp(4), dp(3), 0, dp(3))
                 })
+                if (step.status == AgentStepStatus.OUTCOME_UNKNOWN) {
+                    card.addView(TextView(this).apply {
+                        text = "执行中断，外部操作可能已经生效。请先检查工作区或远端状态，再决定如何处理。"
+                        textSize = 11f
+                        setTextColor(COLOR_MUTED)
+                        setPadding(dp(4), dp(2), 0, dp(4))
+                    })
+                    card.addView(Button(this).apply {
+                        text = "我已核实完成，不再重跑"
+                        isAllCaps = false
+                        setOnClickListener {
+                            val evidence = EditText(this@NativeWorkbenchActivity).apply {
+                                hint = "填写核实依据，例如文件内容、提交记录或测试结果"
+                                minLines = 2
+                            }
+                            AlertDialog.Builder(this@NativeWorkbenchActivity)
+                                .setTitle("确认步骤已完成")
+                                .setMessage("只有在独立核实外部效果已完成后才确认。")
+                                .setView(evidence)
+                                .setNegativeButton("取消", null)
+                                .setPositiveButton("确认完成") { _, _ ->
+                                    resolveUnknownAgentStep(task.id, step.id, evidence.text.toString().trim(), false)
+                                }.show()
+                        }
+                    }, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(5) })
+                    card.addView(Button(this).apply {
+                        text = "确认重复副作用风险后重试"
+                        isAllCaps = false
+                        setOnClickListener {
+                            AlertDialog.Builder(this@NativeWorkbenchActivity)
+                                .setTitle("可能重复执行")
+                                .setMessage("上一次执行结果无法确认。重试可能重复写文件、提交或触发其他外部操作。请先检查状态；只有确认接受该风险后才继续。")
+                                .setNegativeButton("取消", null)
+                                .setPositiveButton("我接受风险，重试") { _, _ ->
+                                    resolveUnknownAgentStep(task.id, step.id, null, true)
+                                }.show()
+                        }
+                    }, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(5) })
+                }
             }
             val selectedWorkspace = RuntimeServiceRegistry.activeWorkspace
             if (selectedWorkspace != null && AgentTaskRecoveryPolicy.canResume(task, selectedWorkspace)) {
@@ -264,6 +307,37 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 })
             }
             content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+    }
+
+
+    private fun resolveUnknownAgentStep(taskId: String, stepId: String, verifiedOutput: String?, retry: Boolean) {
+        if (activeTaskScheduler != null) {
+            status.text = "当前仍有 Agent 任务执行，请先等待或取消"
+            return
+        }
+        agentWorker.execute {
+            val store = AgentTaskStore(applicationContext)
+            try {
+                val task = store.find(taskId) ?: error("任务记录不存在")
+                val updated = if (retry) {
+                    AgentTaskReducer.retryUnknown(task, stepId, acknowledgePossibleDuplicateEffects = true)
+                } else {
+                    val evidence = verifiedOutput?.takeIf { it.isNotBlank() } ?: error("请填写核实依据")
+                    AgentTaskReducer.resolveUnknownAsSucceeded(task, stepId, evidence)
+                }
+                store.save(updated)
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = if (retry) "已授权重试；请继续恢复任务" else "已记录人工核实结果"
+                        if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
+                    }
+                }
+            } catch (failure: Exception) {
+                main.post {
+                    if (!isFinishing && !isDestroyed) status.text = "处理未知执行结果失败：${failure.message ?: "未知错误"}"
+                }
+            } finally { store.close() }
         }
     }
 
@@ -286,7 +360,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         agentWorker.execute {
             val store = AgentTaskStore(applicationContext)
             try {
-                val task = AcpTaskPlanner(client).plan(goal, workspace).copy(workspacePath = workspace.canonicalPath)
+                val task = AcpTaskPlanner(client, RuntimeServiceRegistry.activeGuestWorkspace).plan(goal, workspace).copy(workspacePath = workspace.canonicalPath)
                 store.save(task)
                 main.post {
                     if (!isFinishing && !isDestroyed) {
@@ -298,6 +372,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     client = client,
                     store = store,
                     maxStepOutputChars = resourceSettings.snapshot().maxStepOutputChars,
+                    guestWorkspacePath = RuntimeServiceRegistry.activeGuestWorkspace,
                     onTaskChanged = { changed ->
                         main.post {
                             if (!isFinishing && !isDestroyed) {
@@ -349,6 +424,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 check(AgentTaskRecoveryPolicy.canResume(saved, workspace)) { "工作区不匹配或任务已不可恢复" }
                 val scheduler = AcpAgentScheduler(client = client, store = store,
                     maxStepOutputChars = resourceSettings.snapshot().maxStepOutputChars,
+                    guestWorkspacePath = RuntimeServiceRegistry.activeGuestWorkspace,
                     onTaskChanged = { changed ->
                         main.post {
                             if (!isFinishing && !isDestroyed) {
@@ -378,26 +454,40 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         }
     }
 
-    private fun workspaceContext(): Triple<java.io.File, java.io.File, LocalRuntimeManifest>? {
-        val workspace = RuntimeServiceRegistry.activeWorkspace ?: return null
+    private fun workspaceDirectory(): File? = runCatching {
+        RuntimeServiceRegistry.activeWorkspace?.canonicalFile?.also {
+            require(it.isDirectory && it.canRead())
+        }
+    }.getOrNull()
+
+    private fun workspaceCommandContext(): Pair<File, WorkspaceCommandRunner>? {
+        val workspace = workspaceDirectory() ?: return null
         val runtimeRoot = RuntimeServiceRegistry.activeRuntimeRoot ?: return null
-        val manifest = RuntimeServiceRegistry.activeManifest ?: return null
         return runCatching {
-            val canonicalWorkspace = workspace.canonicalFile
             val canonicalRoot = runtimeRoot.canonicalFile
-            require(canonicalWorkspace.isDirectory && canonicalWorkspace.canRead())
             require(canonicalRoot.isDirectory && canonicalRoot.canRead())
-            Triple(canonicalWorkspace, canonicalRoot, manifest)
+            val legacyManifest = RuntimeServiceRegistry.activeManifest
+            val runner: WorkspaceCommandRunner = if (legacyManifest != null) {
+                WorkspaceCommandExecutor(canonicalRoot, legacyManifest, workspace)
+            } else {
+                val official = OfficialRuntimeRootfsInstaller(applicationContext).active()
+                    ?: throw IllegalStateException("Verified official Runtime is not active")
+                require(official.rootfs.canonicalFile == canonicalRoot) {
+                    "Active Runtime changed; reconnect before using workspace tools"
+                }
+                OfficialRuntimeCommandExecutor(applicationContext, official, workspace)
+            }
+            workspace to runner
         }.getOrNull()
     }
 
     private fun buildTerminal() {
-        val context = workspaceContext()
+        val context = workspaceCommandContext()
         if (context == null) {
-            showUnavailable("受限终端", "本机运行时或工作区尚未启动。终端仅执行签名清单白名单中的程序，不提供 Shell、管道或重定向。")
+            showUnavailable("受限终端", "本机官方 Runtime 或工作区尚未启动。终端通过 PRoot 执行受限工具，不提供 Shell、管道或重定向。")
             return
         }
-        val (workspace, root, manifest) = context
+        val (workspace, commandRunner) = context
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         panel.addView(TextView(this).apply {
             text = "命令直接执行，不经过 Shell；每条命令都需要单独确认。PRoot 不是安全沙箱，请只在可信工作区执行代码。"
@@ -430,11 +520,11 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 if (line.isEmpty()) return@setOnClickListener
                 AlertDialog.Builder(this@NativeWorkbenchActivity)
                     .setTitle("确认执行命令")
-                    .setMessage("将在 " + workspace.name + " 中直接启动以下白名单程序：\n\n" + line + "\n\n不启用 Shell 语法。命令仍可能修改工作区或访问运行时可见文件。")
+                    .setMessage("将在 " + workspace.name + " 中通过官方 PRoot 直接启动以下受限工具：\n\n" + line + "\n\n不启用 Shell 语法。命令仍可能修改工作区或访问运行时可见文件。")
                     .setPositiveButton("批准并执行") { _, _ ->
                         output.append("\n$ $line\n")
                         worker.execute {
-                            val result = runCatching { WorkspaceCommandExecutor(root, manifest, workspace).execute(line) }
+                            val result = runCatching { commandRunner.execute(line) }
                             main.post {
                                 output.append(result.fold(
                                     { it.output + "\n退出码：" + it.exitCode +
@@ -454,12 +544,11 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     private fun buildFiles() {
-        val context = workspaceContext()
-        if (context == null) {
+        val workspace = workspaceDirectory()
+        if (workspace == null) {
             showUnavailable("文件", "本机运行时或工作区尚未启动。文件访问只允许当前工作区目录，不跟随符号链接。")
             return
         }
-        val (workspace, _, _) = context
         val files = runCatching { WorkspaceFileService(workspace) }.getOrElse {
             showUnavailable("文件", it.message ?: "工作区不可用")
             return
@@ -592,13 +681,13 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     private fun buildGit() {
-        val context = workspaceContext()
+        val context = workspaceCommandContext()
         if (context == null) {
-            showUnavailable("Git", "本机运行时或工作区尚未启动。Git 使用签名清单中的 git 可执行文件，不会调用 Shell。")
+            showUnavailable("Git", "本机官方 Runtime 或工作区尚未启动。Git 通过官方 PRoot Runtime 执行。")
             return
         }
-        val (workspace, root, manifest) = context
-        val git = WorkspaceGitService(WorkspaceCommandExecutor(root, manifest, workspace))
+        val commandRunner = context.second
+        val git = WorkspaceGitService(commandRunner)
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val output = TextView(this).apply {
             text = "点击刷新读取真实 Git 状态。"
@@ -751,7 +840,165 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             text = "降低上限不会删除历史任务；已保存的较大记录仍可在 16 MiB 支持范围内读取。"
             textSize = 11f; setTextColor(COLOR_MUTED); setPadding(0, dp(14), 0, 0)
         })
+
+        panel.addView(View(this).apply { setBackgroundColor(0xff2a3548.toInt()) },
+            LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(18); bottomMargin = dp(14) })
+        panel.addView(TextView(this).apply {
+            text = "官方本机 DSH Runtime"
+            textSize = 18f; setTextColor(COLOR_TEXT); setTypeface(null, Typeface.BOLD)
+        })
+        val runtimeInfo = runCatching { OfficialRuntimeRootfsInstaller(applicationContext).active() }.getOrNull()
+        panel.addView(TextView(this).apply {
+            text = when {
+                android.os.Build.VERSION.SDK_INT < 26 -> "当前 Android 版本低于 API 26，本机 PRoot Runtime 不可用。远程工作台仍可使用。"
+                runtimeInfo != null -> "已安装：${runtimeInfo.releaseId} · ${runtimeInfo.abi} · DSH ${runtimeInfo.manifest.harnessVersion}"
+                else -> "尚未安装。安装包内的 PRoot 原生库由 CI 从官方签名清单下载并校验。"
+            }
+            textSize = 12f; setTextColor(COLOR_MUTED); setPadding(0, dp(8), 0, dp(10))
+        })
+        panel.addView(Button(this).apply {
+            text = "下载并安装 / 更新官方 Runtime"; isAllCaps = false
+            setOnClickListener { installOfficialRuntime() }
+        }, LinearLayout.LayoutParams(-1, dp(46)))
+        panel.addView(Button(this).apply {
+            text = "启动本机 DSH ACP"; isAllCaps = false
+            setOnClickListener { startOfficialRuntime() }
+        }, LinearLayout.LayoutParams(-1, dp(46)))
+        panel.addView(Button(this).apply {
+            text = "停止本机运行时"; isAllCaps = false
+            setOnClickListener {
+                LocalRuntimeService.stop(this@NativeWorkbenchActivity)
+                status.text = "正在停止本机 DSH Runtime"
+            }
+        }, LinearLayout.LayoutParams(-1, dp(46)))
+        panel.addView(Button(this).apply {
+            text = "回滚到上一版 Runtime"; isAllCaps = false
+            setOnClickListener { rollbackOfficialRuntime() }
+        }, LinearLayout.LayoutParams(-1, dp(46)))
+        panel.addView(TextView(this).apply {
+            text = "本机模式默认使用 ask-before-commands。/root 用户数据独立保存在版本目录之外，更新 rootfs 不会覆盖它。"
+            textSize = 11f; setTextColor(COLOR_MUTED); setPadding(0, dp(8), 0, 0)
+        })
         content.addView(ScrollView(this).apply { addView(panel) }, LinearLayout.LayoutParams(-1, -1))
+    }
+
+
+    private fun installOfficialRuntime() {
+        if (android.os.Build.VERSION.SDK_INT < 26) {
+            showMessage("设备不支持", "官方本机 Runtime 需要 Android 8.0（API 26）或更高版本。")
+            return
+        }
+        val abi = android.os.Build.SUPPORTED_64_BIT_ABIS.firstOrNull {
+            it == "arm64-v8a" || it == "x86_64"
+        }
+        if (abi == null || !android.os.Process.is64Bit()) {
+            showMessage("设备 ABI 不支持", "官方 Runtime 目前只提供 arm64-v8a 和 x86_64 的 64 位 PRoot。此设备当前应用进程没有匹配的 64 位 ABI。")
+            return
+        }
+        status.text = "正在检查官方 Runtime 清单…"
+        worker.execute {
+            try {
+                val installer = OfficialRuntimeRootfsInstaller(applicationContext)
+                val downloaded = OfficialRuntimeAssetDownloader(applicationContext).download(
+                    abi = abi,
+                    appVersion = BuildConfig.VERSION_NAME,
+                    installedSequence = installer.installedSequence(),
+                    onProgress = { asset, done, total ->
+                        main.post { if (!isFinishing && !isDestroyed) status.text = "下载 $asset · $done / $total 字节" }
+                    }
+                )
+                val installed = installer.install(downloaded) { layer, entries, total, bytes ->
+                    main.post {
+                        if (!isFinishing && !isDestroyed) status.text = "解压 $layer · $entries / $total 项 · $bytes 字节"
+                    }
+                }
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "Runtime 已安装：${installed.releaseId} · ${installed.abi}"
+                        showTab(TAB_SETTINGS)
+                    }
+                }
+            } catch (failure: Throwable) {
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "Runtime 安装失败：${failure.message ?: "未知错误"}"
+                        showMessage("Runtime 安装失败", failure.message ?: "请检查网络、存储空间和官方签名。")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startOfficialRuntime() {
+        if (android.os.Build.VERSION.SDK_INT < 26) {
+            showMessage("设备不支持", "官方本机 Runtime 需要 Android 8.0（API 26）或更高版本。")
+            return
+        }
+        val installer = OfficialRuntimeRootfsInstaller(applicationContext)
+        val installed = runCatching { installer.active() }.getOrNull()
+        if (installed == null) {
+            showMessage("尚未安装 Runtime", "请先在设置中下载并安装官方 Runtime。")
+            return
+        }
+        val workspace = File(installed.workspaces, "default")
+        if (!workspace.exists() && !workspace.mkdirs()) {
+            showMessage("工作区不可用", "无法创建默认工作区目录。")
+            return
+        }
+        try {
+            OfficialRuntimeAcpLauncher(applicationContext, installed, installed.manifest)
+                .registerForegroundRuntime(workspace)
+            RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
+            LocalRuntimeService.start(this)
+            status.text = "正在启动 DSH ACP · ${installed.releaseId}"
+            awaitOfficialAcp(45)
+        } catch (failure: Throwable) {
+            status.text = "Runtime 启动失败：${failure.message ?: "未知错误"}"
+            showMessage("Runtime 启动失败", failure.message ?: "无法启动本机 DSH。")
+        }
+    }
+
+    private fun awaitOfficialAcp(attemptsRemaining: Int) {
+        main.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            val client = RuntimeServiceRegistry.activeClient
+            if (client != null) {
+                connectIfAvailable()
+            } else if (attemptsRemaining > 0) {
+                awaitOfficialAcp(attemptsRemaining - 1)
+            } else {
+                status.text = "Runtime 未能在限定时间内建立 ACP 会话，请查看前台服务通知。"
+            }
+        }, 1_000)
+    }
+
+    private fun rollbackOfficialRuntime() {
+        if (android.os.Build.VERSION.SDK_INT < 26) return
+        LocalRuntimeService.stop(this)
+        worker.execute {
+            try {
+                val restored = OfficialRuntimeRootfsInstaller(applicationContext).rollback()
+                val workspace = File(restored.workspaces, "default")
+                if (!workspace.exists()) workspace.mkdirs()
+                OfficialRuntimeAcpLauncher(applicationContext, restored, restored.manifest)
+                    .registerForegroundRuntime(workspace)
+                RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "已回滚至 ${restored.releaseId}，正在启动…"
+                        LocalRuntimeService.start(this)
+                        awaitOfficialAcp(45)
+                    }
+                }
+            } catch (failure: Throwable) {
+                main.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "Runtime 回滚失败：${failure.message ?: "未知错误"}"
+                        showMessage("Runtime 回滚失败", failure.message ?: "没有可用的上一版本。")
+                    }
+                }
+            }
+        }
     }
 
     private fun showResourceLimitEditor(title: String, currentValue: Int, minimum: Int, maximum: Int,
@@ -818,18 +1065,42 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         content.addView(panel)
     }
 
+    private fun handleRuntimeClientLifecycleChanged() {
+        main.post {
+            if (isFinishing || isDestroyed) return@post
+            val current = RuntimeServiceRegistry.activeClient
+            if (current == null) {
+                updateSubscription?.close()
+                updateSubscription = null
+                session = null
+                connectingClient = null
+                modelSettings = emptyList()
+                status.text = "DSH Runtime 进程已退出，正在由服务尝试恢复…"
+            } else if (session == null) {
+                connectIfAvailable()
+            }
+        }
+    }
+
     private fun connectIfAvailable() {
+        if (session != null) return
         val client = RuntimeServiceRegistry.activeClient
         val workspace = RuntimeServiceRegistry.activeWorkspace
         if (client == null || workspace == null) {
             status.text = "本机运行时未连接 · 当前设备仍可使用远程工作台"
             return
         }
+        if (connectingClient === client) return
+        connectingClient = client
         status.text = "正在连接 DSH ACP · ${workspace.name}"
         client.setPermissionRequestHandler(::requestPermission)
+        RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
         worker.execute {
             try {
-                val created = client.createSession(workspace.canonicalPath)
+                val created = client.createSession(RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath)
+                check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
+                    "DSH Runtime restarted while the ACP session was being created"
+                }
                 session = created
                 modelSettings = AcpModelAdapter(client).readSettings(created.configOptions)
                 updateSubscription = client.addSessionUpdateListener { params ->
@@ -850,6 +1121,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     status.text = "连接失败：${failure.message ?: "ACP 初始化错误"}"
                     addMessage("系统", "无法创建 DSH 会话。请检查运行时安装和工作区权限。", false)
                 }
+            } finally {
+                if (connectingClient === client) connectingClient = null
             }
         }
     }
@@ -1031,6 +1304,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         updateSubscription?.close()
+        RuntimeServiceRegistry.clearClientLifecycleListener(permissionHandlerToken)
+        RuntimeServiceRegistry.clearPermissionRequestHandler(permissionHandlerToken)
         RuntimeServiceRegistry.activeClient?.setPermissionRequestHandler { "reject-once" }
         val active = session
         val client = RuntimeServiceRegistry.activeClient

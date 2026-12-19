@@ -31,6 +31,14 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-34 build-tools;34.0.0"
+      - name: Set up Python for signed PRoot asset verification
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch and verify official PRoot jniLibs
+        run: |
+          python -m pip install --disable-pip-version-check cryptography==44.0.0
+          python scripts/fetch_official_proot.py --output app/src/main/jniLibs --abi arm64-v8a --abi x86_64
       - name: Build and test Standard flavor
         uses: gradle/gradle-build-action@v3
         with:
@@ -66,6 +74,14 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools"
+      - name: Set up Python for signed PRoot asset verification
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch and verify official PRoot jniLibs
+        run: |
+          python -m pip install --disable-pip-version-check cryptography==44.0.0
+          python scripts/fetch_official_proot.py --output app/src/main/jniLibs --abi arm64-v8a --abi x86_64
       - name: Build official libtailscale AAR
         shell: bash
         run: |

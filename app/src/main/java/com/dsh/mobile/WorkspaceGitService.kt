@@ -1,7 +1,7 @@
 package com.dsh.mobile
 
 /** Git operations use the signed runtime's allowlisted git executable, never a shell. */
-class WorkspaceGitService(private val commands: WorkspaceCommandExecutor) {
+class WorkspaceGitService(private val commands: WorkspaceCommandRunner) {
     fun status(): WorkspaceCommandResult = commands.execute("git status --short --branch")
 
     fun diff(): WorkspaceCommandResult = commands.execute("git diff --no-ext-diff --")

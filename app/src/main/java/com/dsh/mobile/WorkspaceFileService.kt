@@ -38,8 +38,21 @@ class WorkspaceFileService(workspace: File) {
         require(maxBytes in 1..MAX_READ_BYTES)
         val file = resolve(relativePath)
         require(file.isFile && file.canRead()) { "File is not readable" }
-        require(file.length() <= maxBytes) { "File exceeds the read size limit" }
-        val bytes = FileInputStream(file).use { it.readBytes() }
+        // Do not trust the pre-open length: another process may grow the file
+        // after metadata validation. Enforce the bound while consuming the stream.
+        val bytes = FileInputStream(file).use { input ->
+            val output = java.io.ByteArrayOutputStream(minOf(file.length(), maxBytes).toInt())
+            val buffer = ByteArray(8192)
+            var total = 0L
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                require(total <= maxBytes - count) { "File exceeds the read size limit" }
+                output.write(buffer, 0, count)
+                total += count
+            }
+            output.toByteArray()
+        }
         require(bytes.none { it == 0.toByte() }) { "Binary files cannot be opened as text" }
         return bytes.toString(Charsets.UTF_8)
     }
