@@ -20,6 +20,25 @@ class AgentOrchestrationTest {
         assertEquals(AgentTaskStatus.SUCCEEDED, doneB.status)
     }
 
+    @Test fun planRejectsDuplicateDependenciesAndInvalidIds() {
+        val duplicateDependencies = AgentStep(
+            id = "b", role = AgentRole.DEVELOPER, title = "Build",
+            instruction = "Implement", dependencies = listOf("a", "a")
+        )
+        val prerequisite = AgentStep(
+            id = "a", role = AgentRole.PLANNER, title = "Plan", instruction = "Plan"
+        )
+        assertTrue(runCatching {
+            AgentTaskReducer.plan(AgentTask(goal = "Duplicate edge"), listOf(prerequisite, duplicateDependencies))
+        }.isFailure)
+        assertTrue(runCatching {
+            AgentTaskReducer.plan(
+                AgentTask(goal = "Blank id"),
+                listOf(AgentStep(id = " ", role = AgentRole.GENERAL, title = "Step", instruction = "Do it"))
+            )
+        }.isFailure)
+    }
+
     @Test fun cyclicPlansAreRejected() {
         val a = AgentStep(id = "a", role = AgentRole.PLANNER, title = "A", instruction = "A", dependencies = listOf("b"))
         val b = AgentStep(id = "b", role = AgentRole.TESTER, title = "B", instruction = "B", dependencies = listOf("a"))
