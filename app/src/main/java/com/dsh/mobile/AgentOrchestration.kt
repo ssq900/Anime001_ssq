@@ -135,7 +135,11 @@ object AgentTaskReducer {
 
     fun fail(task: AgentTask, stepId: String, error: String, maxAttempts: Int = 2): AgentTask {
         require(error.isNotBlank() && maxAttempts >= 1)
-        val updated = updateStep(task, stepId) { step -> require(step.status == AgentStepStatus.RUNNING); step.copy(status = AgentStepStatus.FAILED, error = error) }
+        val updated = updateStep(task, stepId) { step ->
+            require(step.status == AgentStepStatus.RUNNING)
+            // A failed attempt must not leave a stale ACP session attached to the retry.
+            step.copy(status = AgentStepStatus.FAILED, error = error, acpSessionId = null)
+        }
         val step = updated.steps.first { it.id == stepId }
         return updated.copy(status = if (step.attempts < maxAttempts) AgentTaskStatus.PLANNED else AgentTaskStatus.FAILED)
     }
