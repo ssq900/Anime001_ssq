@@ -116,7 +116,7 @@ class OfficialRuntimeAcpLauncher(
         if (manifest.permissionDefaultEnv != null && manifest.permissionAskValue != null) {
             args += "${manifest.permissionDefaultEnv}=${manifest.permissionAskValue}"
         }
-        args += listOf(manifest.entrypoint, "--profile", "acp")
+        args += listOf("/bin/bash", "-c", "umask 022; exec \"\\$@\" ", "bash", manifest.entrypoint, "--profile", "acp")
 
         val builder = ProcessBuilder(args)
             .directory(canonicalWorkspace)
