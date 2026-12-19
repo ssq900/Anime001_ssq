@@ -85,6 +85,27 @@ class AgentOrchestrationTest {
         assertEquals(1, nextReview.qualityGateRound)
     }
 
+
+    @Test fun reworkAfterReviewerRejectionRerunsTesterAndReviewer() {
+        val dev = AgentStep(id = "dev", role = AgentRole.DEVELOPER, title = "Implement", instruction = "Implement")
+        val tester = AgentStep(id = "test", role = AgentRole.TESTER, title = "Test", instruction = "Run tests", dependencies = listOf("dev"))
+        val reviewer = AgentStep(id = "review", role = AgentRole.REVIEWER, title = "Review", instruction = "Review", dependencies = listOf("test"))
+        val release = AgentStep(id = "release", role = AgentRole.GENERAL, title = "Release", instruction = "Release", dependencies = listOf("review"))
+        var task = AgentTaskReducer.plan(AgentTask(goal = "Ship"), listOf(dev, tester, reviewer, release))
+        task = AgentTaskReducer.start(task, "dev"); task = AgentTaskReducer.complete(task, "dev", "implemented")
+        task = AgentTaskReducer.start(task, "test"); task = AgentTaskReducer.complete(task, "test", "passed")
+        task = AgentTaskReducer.start(task, "review"); task = AgentTaskReducer.complete(task, "review", "changes requested")
+        val updated = AgentTaskReducer.scheduleQualityRework(task, "review",
+            AgentQualityVerdict(AgentQualityVerdictType.REQUEST_CHANGES, "Fix issue", listOf("Correct boundary case")))
+        assertEquals(AgentStepStatus.SKIPPED, updated.steps.first { it.id == "test" }.status)
+        val rework = updated.steps.first { it.role == AgentRole.DEVELOPER && it.id != "dev" }
+        val newTester = updated.steps.first { it.role == AgentRole.TESTER }
+        val newReviewer = updated.steps.first { it.role == AgentRole.REVIEWER }
+        assertEquals(listOf(rework.id), newTester.dependencies)
+        assertEquals(listOf(newTester.id), newReviewer.dependencies)
+        assertEquals(listOf(newReviewer.id), updated.steps.first { it.id == "release" }.dependencies)
+    }
+
     @Test fun qualityReworkStopsAfterConfiguredRoundLimit() {
         val dev = AgentStep(id = "dev", role = AgentRole.DEVELOPER, title = "Implement", instruction = "Implement")
         val gate = AgentStep(id = "test", role = AgentRole.TESTER, title = "Test", instruction = "Test", dependencies = listOf("dev"))
