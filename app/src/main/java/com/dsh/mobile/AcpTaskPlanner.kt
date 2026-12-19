@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Uses the configured DSH model through ACP to turn a user goal into a validated DAG.
@@ -20,7 +21,7 @@ class AcpTaskPlanner(
 
         val session = client.createSession(guestWorkspacePath ?: root.absolutePath)
         val output = StringBuilder()
-        @Volatile var outputTruncated = false
+        val outputTruncated = AtomicBoolean(false)
         val subscription = client.addSessionUpdateListener { params ->
             if (params.optString("sessionId") == session.id) {
                 val update = params.optJSONObject("update") ?: return@addSessionUpdateListener
@@ -30,7 +31,7 @@ class AcpTaskPlanner(
                         synchronized(output) {
                             val chunk = content.optString("text")
                             val remaining = MAX_PLAN_OUTPUT - output.length
-                            if (chunk.length > remaining) outputTruncated = true
+                            if (chunk.length > remaining) outputTruncated.set(true)
                             if (remaining > 0) output.append(chunk.take(remaining))
                         }
                     }
@@ -57,7 +58,7 @@ class AcpTaskPlanner(
             val response = client.prompt(session.id, prompt)
             check(response.optString("stopReason") != "cancelled") { "DSH cancelled task planning" }
             val raw = synchronized(output) { output.toString().trim() }
-            check(!outputTruncated) {
+            check(!outputTruncated.get()) {
                 "DSH ACP plan exceeded the $MAX_PLAN_OUTPUT character limit; refusing to parse a partial plan"
             }
             check(raw.isNotBlank()) { "DSH ACP returned no plan text" }
