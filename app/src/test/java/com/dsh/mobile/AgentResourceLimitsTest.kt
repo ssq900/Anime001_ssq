@@ -25,8 +25,12 @@ class AgentResourceLimitsTest {
                 workspacePath = workspace.canonicalPath,
                 steps = listOf(AgentStep(role = AgentRole.DEVELOPER, title = "unfinished",
                     instruction = "continue", status = AgentStepStatus.RUNNING, attempts = 1)))
-            assertTrue(AgentTaskRecoveryPolicy.canResume(task, workspace))
+            // A RUNNING step may have completed external side effects before process death.
+            // It must be reconciled, not blindly resumed.
+            assertFalse(AgentTaskRecoveryPolicy.canResume(task, workspace))
             assertFalse(AgentTaskRecoveryPolicy.canResume(task, File(workspace.parentFile, "other")))
+            val safelyPending = task.copy(steps = task.steps.map { it.copy(status = AgentStepStatus.PENDING) })
+            assertTrue(AgentTaskRecoveryPolicy.canResume(safelyPending, workspace))
             assertFalse(AgentTaskRecoveryPolicy.canResume(task.copy(workspacePath = null), workspace))
             assertFalse(AgentTaskRecoveryPolicy.canResume(task.copy(status = AgentTaskStatus.SUCCEEDED), workspace))
         } finally { workspace.deleteRecursively() }
