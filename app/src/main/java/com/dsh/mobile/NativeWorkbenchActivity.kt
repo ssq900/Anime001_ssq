@@ -616,7 +616,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             showUnavailable("Git", "本机官方 Runtime 或工作区尚未启动。Git 通过官方 PRoot Runtime 执行。")
             return
         }
-        val (workspace, commandRunner) = context
+        val commandRunner = context.second
         val git = WorkspaceGitService(commandRunner)
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val output = TextView(this).apply {
@@ -877,7 +877,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         }
         try {
             OfficialRuntimeAcpLauncher(applicationContext, installed, installed.manifest)
-                .registerForegroundRuntime(workspace, onPermissionRequest = ::requestPermission)
+                .registerForegroundRuntime(workspace)
             RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
             LocalRuntimeService.start(this)
             status.text = "正在启动 DSH ACP · ${installed.releaseId}"
