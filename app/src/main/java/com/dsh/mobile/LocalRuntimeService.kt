@@ -30,6 +30,7 @@ class LocalRuntimeService : Service() {
             ACTION_STOP -> {
                 supervisor?.close()
                 supervisor = null
+                RuntimeServiceRegistry.unregisterDnsMonitor()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
             }
@@ -104,6 +105,7 @@ class LocalRuntimeService : Service() {
     override fun onDestroy() {
         supervisor?.close()
         supervisor = null
+        RuntimeServiceRegistry.unregisterDnsMonitor()
         super.onDestroy()
     }
 
@@ -136,6 +138,26 @@ object RuntimeServiceRegistry {
     @Volatile private var permissionRequestOwner: Any? = null
     @Volatile var permissionRequestHandler: ((org.json.JSONObject) -> String)? = null
         private set
+    @Volatile private var dnsManager: android.net.ConnectivityManager? = null
+    @Volatile private var dnsCallback: android.net.ConnectivityManager.NetworkCallback? = null
+
+    @Synchronized
+    fun registerDnsMonitor(
+        manager: android.net.ConnectivityManager,
+        callback: android.net.ConnectivityManager.NetworkCallback
+    ) {
+        dnsManager = manager
+        dnsCallback = callback
+    }
+
+    @Synchronized
+    fun unregisterDnsMonitor() {
+        val manager = dnsManager
+        val callback = dnsCallback
+        dnsManager = null
+        dnsCallback = null
+        if (manager != null && callback != null) runCatching { manager.unregisterNetworkCallback(callback) }
+    }
 
     @Synchronized
     fun setPermissionRequestHandler(owner: Any, handler: (org.json.JSONObject) -> String) {
