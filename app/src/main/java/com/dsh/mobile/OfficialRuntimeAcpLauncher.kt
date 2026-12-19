@@ -26,6 +26,7 @@ class OfficialRuntimeAcpLauncher(
     ) {
         val canonicalWorkspace = validateWorkspace(workspace)
         RuntimeServiceRegistry.activeWorkspace = canonicalWorkspace
+        RuntimeServiceRegistry.activeGuestWorkspace = GUEST_WORKSPACE
         RuntimeServiceRegistry.activeRuntimeRoot = runtime.rootfs
         RuntimeServiceRegistry.processFactory = {
             lateinit var created: AcpStdioClient
