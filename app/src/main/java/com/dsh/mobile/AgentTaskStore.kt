@@ -75,6 +75,77 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
         return tasks
     }
 
+    /**
+     * Claims exclusive execution ownership for a task across scheduler instances and processes.
+     * The transaction makes expiry inspection and lease replacement atomic in SQLite.
+     */
+    fun acquireExecutionLease(
+        taskId: String,
+        ownerId: String,
+        nowEpochMillis: Long,
+        leaseDurationMillis: Long
+    ): Boolean {
+        require(taskId.isNotBlank() && ownerId.isNotBlank())
+        require(leaseDurationMillis in MIN_EXECUTION_LEASE_MILLIS..MAX_EXECUTION_LEASE_MILLIS)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            var currentOwner: String? = null
+            var expiresAt = Long.MIN_VALUE
+            db.query(
+                EXECUTION_LEASE_TABLE,
+                arrayOf("owner_id", "expires_at"),
+                "task_id = ?",
+                arrayOf(taskId),
+                null, null, null, "1"
+            ).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    currentOwner = cursor.getString(0)
+                    expiresAt = cursor.getLong(1)
+                }
+            }
+            if (currentOwner != null && expiresAt > nowEpochMillis && currentOwner != ownerId) {
+                return false
+            }
+            val values = ContentValues().apply {
+                put("task_id", taskId)
+                put("owner_id", ownerId)
+                put("expires_at", nowEpochMillis + leaseDurationMillis)
+            }
+            db.insertWithOnConflict(
+                EXECUTION_LEASE_TABLE, null, values, SQLiteDatabase.CONFLICT_REPLACE
+            )
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Extends only a still-live lease owned by this executor; expired leases cannot be revived. */
+    fun renewExecutionLease(
+        taskId: String,
+        ownerId: String,
+        nowEpochMillis: Long,
+        leaseDurationMillis: Long
+    ): Boolean {
+        require(leaseDurationMillis in MIN_EXECUTION_LEASE_MILLIS..MAX_EXECUTION_LEASE_MILLIS)
+        val values = ContentValues().apply { put("expires_at", nowEpochMillis + leaseDurationMillis) }
+        return writableDatabase.update(
+            EXECUTION_LEASE_TABLE,
+            values,
+            "task_id = ? AND owner_id = ? AND expires_at > ?",
+            arrayOf(taskId, ownerId, nowEpochMillis.toString())
+        ) == 1
+    }
+
+    fun releaseExecutionLease(taskId: String, ownerId: String): Boolean =
+        writableDatabase.delete(
+            EXECUTION_LEASE_TABLE,
+            "task_id = ? AND owner_id = ?",
+            arrayOf(taskId, ownerId)
+        ) == 1
+
     @Synchronized
     fun delete(taskId: String): Boolean =
         writableDatabase.delete(TABLE, "task_id = ?", arrayOf(taskId)) > 0
@@ -92,6 +163,7 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
             )"""
         )
         db.execSQL("CREATE INDEX idx_agent_tasks_updated ON $TABLE(updated_at DESC)")
+        createExecutionLeaseTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -114,6 +186,7 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
                 }
             }
         }
+        if (oldVersion < 3) createExecutionLeaseTable(db)
     }
 
     private fun encode(task: AgentTask): JSONObject {
@@ -180,7 +253,21 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DATABASE_NAME = "dsh_agent_tasks.db"
-        private const val DATABASE_VERSION = 2
+        private const val DATABASE_VERSION = 3
         private const val TABLE = "agent_tasks"
+        private const val EXECUTION_LEASE_TABLE = "agent_task_execution_leases"
+        private const val MIN_EXECUTION_LEASE_MILLIS = 30_000L
+        private const val MAX_EXECUTION_LEASE_MILLIS = 10 * 60_000L
+
+        private fun createExecutionLeaseTable(db: SQLiteDatabase) {
+            db.execSQL(
+                """CREATE TABLE IF NOT EXISTS $EXECUTION_LEASE_TABLE (
+                    task_id TEXT PRIMARY KEY NOT NULL,
+                    owner_id TEXT NOT NULL,
+                    expires_at INTEGER NOT NULL
+                )"""
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_agent_execution_lease_expiry ON $EXECUTION_LEASE_TABLE(expires_at)")
+        }
     }
 }
