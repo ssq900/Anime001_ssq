@@ -28,6 +28,7 @@ class OfficialRuntimeAcpLauncher(
         RuntimeServiceRegistry.activeWorkspace = canonicalWorkspace
         RuntimeServiceRegistry.activeGuestWorkspace = GUEST_WORKSPACE
         RuntimeServiceRegistry.activeRuntimeRoot = runtime.rootfs
+        RuntimeServiceRegistry.activeManifest = null
         RuntimeServiceRegistry.processFactory = {
             lateinit var created: AcpStdioClient
             created = launch(
