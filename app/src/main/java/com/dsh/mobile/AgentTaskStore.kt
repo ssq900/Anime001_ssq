@@ -233,7 +233,8 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
                 .put("attempts", step.attempts)
                 .put("output", step.output ?: JSONObject.NULL)
                 .put("error", step.error ?: JSONObject.NULL)
-                .put("acpSessionId", step.acpSessionId ?: JSONObject.NULL))
+                .put("acpSessionId", step.acpSessionId ?: JSONObject.NULL)
+                .put("executionId", step.executionId ?: JSONObject.NULL))
         }
         return JSONObject()
             .put("id", task.id)
@@ -256,6 +257,7 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
             val output = item.opt("output").takeUnless { it == null || it == JSONObject.NULL } as? String
             val error = item.opt("error").takeUnless { it == null || it == JSONObject.NULL } as? String
             val acpSessionId = item.opt("acpSessionId").takeUnless { it == null || it == JSONObject.NULL } as? String
+            val executionId = item.opt("executionId").takeUnless { it == null || it == JSONObject.NULL } as? String
             steps += AgentStep(
                 id = item.getString("id"),
                 role = AgentRole.valueOf(item.getString("role")),
@@ -266,7 +268,8 @@ class AgentTaskStore(context: Context) : SQLiteOpenHelper(
                 attempts = item.optInt("attempts", 0),
                 output = output,
                 error = error,
-                acpSessionId = acpSessionId
+                acpSessionId = acpSessionId,
+                executionId = executionId
             )
         }
         return AgentTask(
