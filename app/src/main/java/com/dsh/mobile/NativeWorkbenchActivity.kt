@@ -35,7 +35,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private lateinit var messages: LinearLayout
     private lateinit var scroll: ScrollView
     private lateinit var composer: EditText
-    private var session: AcpStdioClient.Session? = null
+    @Volatile private var session: AcpStdioClient.Session? = null
+    @Volatile private var connectingClient: AcpStdioClient? = null
     private var updateSubscription: Closeable? = null
     private var assistantMessage: TextView? = null
     private var approvalCount = 0
@@ -50,6 +51,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         window.statusBarColor = COLOR_BG
         window.navigationBarColor = COLOR_BG
         buildInterface()
+        RuntimeServiceRegistry.setClientLifecycleListener(permissionHandlerToken) { handleRuntimeClientLifecycleChanged() }
         connectIfAvailable()
     }
 
@@ -993,6 +995,23 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         content.addView(panel)
     }
 
+    private fun handleRuntimeClientLifecycleChanged() {
+        main.post {
+            if (isFinishing || isDestroyed) return@post
+            val current = RuntimeServiceRegistry.activeClient
+            if (current == null) {
+                updateSubscription?.close()
+                updateSubscription = null
+                session = null
+                connectingClient = null
+                modelSettings = emptyList()
+                status.text = "DSH Runtime 进程已退出，正在由服务尝试恢复…"
+            } else if (session == null) {
+                connectIfAvailable()
+            }
+        }
+    }
+
     private fun connectIfAvailable() {
         if (session != null) return
         val client = RuntimeServiceRegistry.activeClient
@@ -1001,6 +1020,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             status.text = "本机运行时未连接 · 当前设备仍可使用远程工作台"
             return
         }
+        if (connectingClient === client) return
+        connectingClient = client
         status.text = "正在连接 DSH ACP · ${workspace.name}"
         client.setPermissionRequestHandler(::requestPermission)
         RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
@@ -1027,6 +1048,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     status.text = "连接失败：${failure.message ?: "ACP 初始化错误"}"
                     addMessage("系统", "无法创建 DSH 会话。请检查运行时安装和工作区权限。", false)
                 }
+            } finally {
+                if (connectingClient === client) connectingClient = null
             }
         }
     }
@@ -1208,6 +1231,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         updateSubscription?.close()
+        RuntimeServiceRegistry.clearClientLifecycleListener(permissionHandlerToken)
         RuntimeServiceRegistry.clearPermissionRequestHandler(permissionHandlerToken)
         RuntimeServiceRegistry.activeClient?.setPermissionRequestHandler { "reject-once" }
         val active = session
