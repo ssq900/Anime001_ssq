@@ -1028,6 +1028,9 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         worker.execute {
             try {
                 val created = client.createSession(RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath)
+                check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
+                    "DSH Runtime restarted while the ACP session was being created"
+                }
                 session = created
                 modelSettings = AcpModelAdapter(client).readSettings(created.configOptions)
                 updateSubscription = client.addSessionUpdateListener { params ->
