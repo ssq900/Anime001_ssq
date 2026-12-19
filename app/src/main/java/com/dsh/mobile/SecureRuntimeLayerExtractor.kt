@@ -176,7 +176,7 @@ class SecureRuntimeLayerExtractor {
         return parts.joinToString(File.separator)
     }
 
-    private fun validateOwnership(relative: String, directory: Boolean, layer: OfficialDshRuntimeManifest.Layer) {
+    internal fun validateOwnership(relative: String, directory: Boolean, layer: OfficialDshRuntimeManifest.Layer) {
         val guest = "/" + relative.replace(File.separatorChar, '/')
         val excluded = layer.excludes.any { guest == it || guest.startsWith(it.trimEnd('/') + "/") }
         if (excluded) throw IOException("Runtime layer writes into an excluded path: $guest")
