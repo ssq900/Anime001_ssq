@@ -9,13 +9,16 @@ import java.util.Locale
  * Uses the configured DSH model through ACP to turn a user goal into a validated DAG.
  * The model proposes the plan; AgentTaskReducer remains the authority for graph validity.
  */
-class AcpTaskPlanner(private val client: AcpStdioClient) {
+class AcpTaskPlanner(
+    private val client: AcpStdioClient,
+    private val guestWorkspacePath: String? = null
+) {
     fun plan(goal: String, workspace: File): AgentTask {
         require(goal.isNotBlank() && goal.length <= MAX_GOAL_LENGTH)
         val root = workspace.canonicalFile
         require(root.isDirectory && root.canRead()) { "Workspace is unavailable" }
 
-        val session = client.createSession(root.absolutePath)
+        val session = client.createSession(guestWorkspacePath ?: root.absolutePath)
         val output = StringBuilder()
         val subscription = client.addSessionUpdateListener { params ->
             if (params.optString("sessionId") == session.id) {
