@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
  * Call from a worker thread. Every response (including redirects) must remain HTTPS.
  */
 class OfficialRuntimeAssetDownloader(
-    context: Context,
+    private val context: Context,
     private val client: OkHttpClient = defaultClient()
 ) {
     data class DownloadedRelease(
