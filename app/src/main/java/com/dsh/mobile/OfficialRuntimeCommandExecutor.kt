@@ -79,6 +79,14 @@ class OfficialRuntimeCommandExecutor(
             "LANG=C.UTF-8", "TERM=dumb", "TMPDIR=/tmp",
             executable
         )
+        val fakeProcBinds = ArrayList<String>()
+        runtime.manifest.fakeProc.forEach { fake ->
+            val source = File(runtime.rootfs, fake.source.removePrefix("/"))
+            require(source.isFile) { "Official Runtime fake /proc source is missing: ${fake.source}" }
+            fakeProcBinds.addAll(listOf("-b", "${source.absolutePath}:${fake.target}"))
+        }
+        val workdirIndex = args.indexOf("-w")
+        if (workdirIndex >= 0 && fakeProcBinds.isNotEmpty()) args.addAll(workdirIndex, fakeProcBinds)
         args.addAll(tokens.drop(1))
         val builder = ProcessBuilder(args).directory(workspace).redirectErrorStream(true)
         builder.environment().apply {
