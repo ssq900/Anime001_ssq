@@ -23,7 +23,10 @@ class AgentOrchestrationTest {
 
     @Test fun interruptedRunningStepBecomesOutcomeUnknownAndIsNotAutomaticallyResumable() {
         val step = AgentStep(id = "write", role = AgentRole.DEVELOPER, title = "Write", instruction = "Modify files")
-        var task = AgentTaskReducer.plan(AgentTask(goal = "Recover safely"), listOf(step))
+        var task = AgentTaskReducer.plan(
+            AgentTask(goal = "Recover safely", workspacePath = java.io.File(".").canonicalPath),
+            listOf(step)
+        )
         task = AgentTaskReducer.start(task, "write")
         val executionId = task.steps.single().executionId
         assertNotNull(executionId)
