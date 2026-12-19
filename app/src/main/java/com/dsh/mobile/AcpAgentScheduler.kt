@@ -140,7 +140,17 @@ class AcpAgentScheduler(
                     }
                     val nextWriter = candidates.firstOrNull { !isReadOnlyRole(it.role) }
                     when {
-                        nextQualityGate != null -> listOf(nextQualityGate)
+                        nextQualityGate != null -> {
+                            // Serialize quality gates with each other, but do not
+                            // starve independent read-only work while a gate runs.
+                            val independentReaders = candidates.filter {
+                                it.id != nextQualityGate.id &&
+                                    it.role != AgentRole.TESTER &&
+                                    it.role != AgentRole.REVIEWER &&
+                                    isReadOnlyRole(it.role)
+                            }.take((maxParallelSteps - 1).coerceAtLeast(0))
+                            listOf(nextQualityGate) + independentReaders
+                        }
                         nextWriter != null -> listOf(nextWriter)
                         else -> candidates.take(maxParallelSteps)
                     }
