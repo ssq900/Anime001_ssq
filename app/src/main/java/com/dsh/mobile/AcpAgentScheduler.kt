@@ -110,6 +110,9 @@ class AcpAgentScheduler(
                 updatedAtEpochMillis = System.currentTimeMillis()
             )
         } else task
+        // A RUNNING step found at scheduler entry belongs to a prior process/attempt.
+        // Its remote side effects cannot be inferred from local state, so quarantine it.
+        current = AgentTaskReducer.markOutcomeUnknown(current)
         cancellationRequested = false
         activeSessionIds.clear()
         persist(current)
@@ -123,38 +126,22 @@ class AcpAgentScheduler(
             val wave = synchronized(stateLock) {
                 val candidates = current.steps.filter { step ->
                     (step.status == AgentStepStatus.PENDING ||
-                        step.status == AgentStepStatus.FAILED ||
-                        step.status == AgentStepStatus.RUNNING) &&
+                        step.status == AgentStepStatus.FAILED) &&
                         step.dependencies.all { dependencyId ->
                             current.steps.first { it.id == dependencyId }.status == AgentStepStatus.SUCCEEDED
                         }
                 }
-                val runningReaders = candidates.filter {
-                    it.status == AgentStepStatus.RUNNING && isReadOnlyRole(it.role)
-                }
-                val runningWriters = candidates.filter {
-                    it.status == AgentStepStatus.RUNNING && !isReadOnlyRole(it.role)
-                }
-                val ready = when {
-                    // Finish already-running readers before allowing workspace mutation.
-                    runningReaders.isNotEmpty() ->
-                        candidates.filter { isReadOnlyRole(it.role) }.take(maxParallelSteps)
-                    // Mutating sessions are always resumed/executed one at a time.
-                    runningWriters.isNotEmpty() -> runningWriters.take(1)
-                    else -> {
-                        val nextWriter = candidates.firstOrNull { !isReadOnlyRole(it.role) }
-                        if (nextWriter != null) listOf(nextWriter)
-                        else candidates.take(maxParallelSteps)
-                    }
+                val ready = run {
+                    val nextWriter = candidates.firstOrNull { !isReadOnlyRole(it.role) }
+                    if (nextWriter != null) listOf(nextWriter)
+                    else candidates.take(maxParallelSteps)
                 }
 
                 if (ready.isEmpty()) {
                     emptyList()
                 } else {
                     ready.forEach { step ->
-                        if (step.status != AgentStepStatus.RUNNING) {
-                            current = AgentTaskReducer.start(current, step.id)
-                        }
+                        current = AgentTaskReducer.start(current, step.id)
                     }
                     persist(current)
                     ready.map { readyStep -> current.steps.first { it.id == readyStep.id } }
