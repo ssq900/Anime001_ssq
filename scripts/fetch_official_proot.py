@@ -103,7 +103,7 @@ def main() -> None:
                 raise ValueError(f"PRoot asset SHA-256 mismatch: {abi}/{install_as}")
 
             # Refuse a correctly signed but wrongly labelled ELF binary.
-            if len(data) < 20 or data[:4] != b"\\x7fELF" or data[4] != 2 or data[5] != 1:
+            if len(data) < 20 or data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
                 raise ValueError(f"PRoot asset is not a little-endian ELF64 binary: {abi}/{install_as}")
             machine = int.from_bytes(data[18:20], "little")
             expected_machine = 183 if abi == "arm64-v8a" else 62
