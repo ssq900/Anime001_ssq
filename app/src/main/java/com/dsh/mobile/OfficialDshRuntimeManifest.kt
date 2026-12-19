@@ -29,7 +29,9 @@ data class OfficialDshRuntimeManifest(
     val readinessPrefix: String,
     val fakeProc: List<BindMount>,
     val resolvConf: String,
-    val arch: Architecture
+    val arch: Architecture,
+    val permissionDefaultEnv: String? = null,
+    val permissionAskValue: String? = null
 ) {
     data class FileAsset(val file: String, val size: Long, val sha256: String)
     data class Layer(
@@ -184,6 +186,17 @@ data class OfficialDshRuntimeManifest(
             val fakeProcArray = runtime.getJSONArray("fakeProc")
             require(fakeProcArray.length() in 1..16) { "Invalid fake /proc bind list" }
             val fakeProc = parseFakeProc(fakeProcArray)
+            val permissions = runtime.optJSONObject("permissions")
+            val permissionDefaultEnv = permissions?.optString("defaultEnv")?.takeIf { it.isNotBlank() }
+            val permissionValues = permissions?.optJSONArray("defaultEnvValues")
+            val permissionAskValue = if (permissionDefaultEnv != null &&
+                permissionValues != null &&
+                (0 until permissionValues.length()).any { permissionValues.optString(it) == "ask" }) "ask" else null
+            if (permissionDefaultEnv != null) {
+                require(Regex("^[A-Z_][A-Z0-9_]{0,63}$").matches(permissionDefaultEnv)) {
+                    "Invalid runtime permission environment variable"
+                }
+            }
 
             val archs = root.getJSONObject("archs")
             require(archs.has(expectedAbi)) { "No runtime bundle for $expectedAbi" }
@@ -192,7 +205,8 @@ data class OfficialDshRuntimeManifest(
             return OfficialDshRuntimeManifest(
                 schema, releaseId, sequence, minAppVersion, assetBaseUrl,
                 harness.getString("package"), harnessVersion, nodeVersion, nodeHome,
-                entrypoint, readinessPrefix, fakeProc, resolvConf, architecture
+                entrypoint, readinessPrefix, fakeProc, resolvConf, architecture,
+                permissionDefaultEnv, permissionAskValue
             )
         }
 
