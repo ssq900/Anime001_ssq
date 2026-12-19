@@ -39,6 +39,7 @@ class AcpAgentScheduler(
 
     @Volatile private var cancellationRequested = false
     @Volatile private var executionLeaseLost = false
+    @Volatile private var activeExecutionOwnerId: String? = null
 
     init {
         require(maxAttemptsPerStep in 1..5)
@@ -57,6 +58,7 @@ class AcpAgentScheduler(
                     task.id, ownerId, System.currentTimeMillis(), EXECUTION_LEASE_DURATION_MILLIS
                 )
                 check(leaseAcquired) { "This task is already owned by another active scheduler" }
+                activeExecutionOwnerId = ownerId
                 executionLeaseLost = false
                 heartbeat = Executors.newSingleThreadScheduledExecutor { runnable ->
                     Thread(runnable, "dsh-agent-lease").apply { isDaemon = true }
@@ -84,6 +86,7 @@ class AcpAgentScheduler(
             heartbeat?.shutdownNow()
             if (leaseAcquired) runCatching { store?.releaseExecutionLease(task.id, ownerId) }
             executionLeaseLost = false
+            activeExecutionOwnerId = null
             executing.set(false)
             activeSessionIds.clear()
         }
@@ -397,7 +400,15 @@ class AcpAgentScheduler(
 
     private fun persist(task: AgentTask) {
         ensureExecutionOwnership()
-        store?.save(task)
+        val taskStore = store
+        val ownerId = activeExecutionOwnerId
+        if (taskStore != null && ownerId != null) {
+            check(taskStore.saveOwned(task, ownerId)) {
+                "Agent task execution lease is no longer owned; refusing to persist stale state"
+            }
+        } else {
+            taskStore?.save(task)
+        }
         runCatching { onTaskChanged(task) }
     }
 
