@@ -80,6 +80,10 @@ class OfficialRuntimeCommandExecutor(
             "LANG=C.UTF-8", "TERM=dumb", "TMPDIR=/tmp",
             executable
         )
+        if (runtime.manifest.permissionDefaultEnv != null &&
+            runtime.manifest.permissionAskValue != null) {
+            args.add(args.lastIndex, "${runtime.manifest.permissionDefaultEnv}=${runtime.manifest.permissionAskValue}")
+        }
         val fakeProcBinds = ArrayList<String>()
         runtime.manifest.fakeProc.forEach { fake ->
             val source = File(runtime.rootfs, fake.source.removePrefix("/"))
