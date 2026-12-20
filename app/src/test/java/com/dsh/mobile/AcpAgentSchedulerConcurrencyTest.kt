@@ -21,7 +21,7 @@ class AcpAgentSchedulerConcurrencyTest {
         try {
             val steps = listOf(
                 AgentStep(id = "research", role = AgentRole.RESEARCHER, title = "Research", instruction = "Research the task"),
-                AgentStep(id = "inspect", role = AgentRole.REVIEWER, title = "Inspect", instruction = "Inspect the workspace"),
+                AgentStep(id = "inspect", role = AgentRole.RESEARCHER, title = "Inspect", instruction = "Inspect the workspace"),
                 AgentStep(id = "implement", role = AgentRole.DEVELOPER, title = "Implement", instruction = "Implement after both prerequisites", dependencies = listOf("research", "inspect"))
             )
             val task = AgentTaskReducer.plan(AgentTask(goal = "Exercise concurrent scheduling"), steps)
