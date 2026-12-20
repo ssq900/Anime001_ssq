@@ -62,6 +62,16 @@ class AgentOrchestrationTest {
         assertEquals(AgentStepStatus.SUCCEEDED, task.steps.single().status)
     }
 
+    @Test fun qualityGateRoundCannotBeNegative() {
+        assertTrue(runCatching {
+            AgentStep(
+                id = "invalid-round", role = AgentRole.TESTER,
+                title = "Invalid", instruction = "Invalid quality gate",
+                qualityGateRound = -1
+            )
+        }.isFailure)
+    }
+
     @Test fun testerVerdictMustMatchStructuredContract() {
         val verdict = AgentQualityVerdictParser.parse(AgentRole.TESTER, """{"verdict":"FAIL","summary":"Tests failed","findings":["Empty input is not handled"]}""")
         assertEquals(AgentQualityVerdictType.FAIL, verdict.type)
