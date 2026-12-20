@@ -33,7 +33,7 @@ object AgentQualityVerdictParser {
 }
 
 data class AgentStep(val id: String = UUID.randomUUID().toString(), val role: AgentRole, val title: String, val instruction: String, val dependencies: List<String> = emptyList(), val status: AgentStepStatus = AgentStepStatus.PENDING, val attempts: Int = 0, val output: String? = null, val error: String? = null, val acpSessionId: String? = null, val executionId: String? = null, val qualityGateRound: Int = 0) {
-    init { require(title.isNotBlank() && instruction.isNotBlank()); require(attempts >= 0) }
+    init { require(title.isNotBlank() && instruction.isNotBlank()); require(attempts >= 0); require(qualityGateRound >= 0) }
 }
 
 data class AgentTask(val id: String = UUID.randomUUID().toString(), val goal: String, val status: AgentTaskStatus = AgentTaskStatus.DRAFT, val steps: List<AgentStep> = emptyList(), val createdAtEpochMillis: Long = System.currentTimeMillis(), val updatedAtEpochMillis: Long = createdAtEpochMillis, val workspacePath: String? = null) { init { require(goal.isNotBlank()) } }
