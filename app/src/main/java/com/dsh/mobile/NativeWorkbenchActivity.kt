@@ -1538,7 +1538,32 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 }.toTypedArray()
                 AlertDialog.Builder(this)
                     .setTitle("历史会话")
-                    .setItems(labels) { _, index -> resumeConversation(history[index]) }
+                    .setItems(labels) { _, index ->
+                        val selected = history[index]
+                        AlertDialog.Builder(this)
+                            .setTitle(selected.title.ifBlank { "新对话" })
+                            .setItems(arrayOf("继续此对话", "删除此会话")) { _, action ->
+                                if (action == 0) {
+                                    resumeConversation(selected)
+                                } else {
+                                    AlertDialog.Builder(this)
+                                        .setTitle("删除历史会话？")
+                                        .setMessage("将删除本机保存的聊天记录。此操作不会删除 ACP 服务端的会话。")
+                                        .setNegativeButton("取消", null)
+                                        .setPositiveButton("删除") { _, _ ->
+                                            worker.execute {
+                                                runCatching { chatSessions.delete(selected.sessionId) }
+                                                main.post {
+                                                    if (!isFinishing && !isDestroyed) showConversationHistory()
+                                                }
+                                            }
+                                        }
+                                        .show()
+                                }
+                            }
+                            .setNegativeButton("返回", null)
+                            .show()
+                    }
                     .setNegativeButton("关闭", null)
                     .show()
             }
