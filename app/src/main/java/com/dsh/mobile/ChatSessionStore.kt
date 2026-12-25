@@ -176,6 +176,11 @@ class ChatSessionStore(context: Context) : SQLiteOpenHelper(
         writableDatabase.delete(SESSIONS, "session_id = ?", arrayOf(sessionId))
     }
 
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.setForeignKeyConstraintsEnabled(true)
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE $SESSIONS (" +
