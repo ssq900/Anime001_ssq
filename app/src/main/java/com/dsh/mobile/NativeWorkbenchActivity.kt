@@ -30,6 +30,9 @@ import java.util.concurrent.TimeUnit
 /** Native chat and approval surface backed by the real DSH ACP transport. */
 class NativeWorkbenchActivity : AppCompatActivity() {
     private lateinit var chatViewModel: ChatViewModel
+    private val messageRenderer by lazy {
+        ChatMessageRenderer(this, COLOR_TEXT, COLOR_PANEL, 0xff263b55.toInt())
+    }
     private val worker = Executors.newSingleThreadExecutor()
     private val agentWorker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -223,8 +226,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             }
         } else {
             conversation.forEachIndexed { index, message ->
-                val bubble = createMessageView(message)
-                messages.addView(bubble, messageLayoutParams(message))
+                val bubble = messageRenderer.createMessageView(message)
+                messages.addView(bubble, messageRenderer.layoutParams(message))
                 if (index == assistantMessageIndex) assistantMessage = bubble
             }
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
@@ -1270,7 +1273,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         assistantMessageIndex = -1
                         messages.removeAllViews()
                         conversation.forEach { message ->
-                            messages.addView(createMessageView(message), messageLayoutParams(message))
+                            messages.addView(messageRenderer.createMessageView(message), messageRenderer.layoutParams(message))
                         }
                     } else if (conversation.isEmpty()) {
                         addMessage("系统", "本机 DSH 会话已就绪。模型和推理强度由 DSH 的 ACP 配置目录提供。", false)
@@ -1662,7 +1665,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     assistantMessageIndex = -1
                     messages.removeAllViews()
                     conversation.forEach { message ->
-                        messages.addView(createMessageView(message), messageLayoutParams(message))
+                        messages.addView(messageRenderer.createMessageView(message), messageRenderer.layoutParams(message))
                     }
                     if (history.isEmpty()) addMessage("DSH", "已恢复此会话，可以继续之前的工作。", false)
                     chatViewModel.setStatus("● 已恢复历史会话 · ${resumed.id.take(8)}")
@@ -1722,35 +1725,13 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         activeChatSessionId?.let { sessionId ->
             worker.execute { runCatching { chatSessions.saveMessage(sessionId, author, body, user) } }
         }
-        val bubble = createMessageView(message)
+        val bubble = messageRenderer.createMessageView(message)
         if (activeTab == TAB_CHAT && ::messages.isInitialized) {
-            messages.addView(bubble, messageLayoutParams(message))
+            messages.addView(bubble, messageRenderer.layoutParams(message))
             if (::scroll.isInitialized) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
         return bubble
     }
-
-    private fun createMessageView(message: ChatMessageUi) = TextView(this).apply {
-        text = "${message.author}\n${message.body}"
-        textSize = 13f
-        setTextColor(COLOR_TEXT)
-        maxWidth = dp(300)
-        setPadding(dp(12), dp(10), dp(12), dp(10))
-        background = rounded(if (message.user) 0xff263b55.toInt() else COLOR_PANEL, 14)
-        setTextIsSelectable(true)
-        setOnLongClickListener {
-            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(message.author, message.body))
-            android.widget.Toast.makeText(this@NativeWorkbenchActivity, "已复制消息", android.widget.Toast.LENGTH_SHORT).show()
-            true
-        }
-    }
-
-    private fun messageLayoutParams(message: ChatMessageUi? = null) =
-        LinearLayout.LayoutParams(-2, -2).apply {
-            gravity = if (message?.user == true) Gravity.END else Gravity.START
-            bottomMargin = dp(8)
-        }
 
     private fun rounded(color: Int, radiusDp: Int) =
         android.graphics.drawable.GradientDrawable().apply {
