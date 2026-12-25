@@ -16,6 +16,11 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -24,6 +29,7 @@ import java.util.concurrent.TimeUnit
 
 /** Native chat and approval surface backed by the real DSH ACP transport. */
 class NativeWorkbenchActivity : AppCompatActivity() {
+    private val chatViewModel: ChatViewModel by viewModels()
     private val worker = Executors.newSingleThreadExecutor()
     private val agentWorker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -60,6 +66,13 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         window.statusBarColor = COLOR_BG
         window.navigationBarColor = COLOR_BG
         buildInterface()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                chatViewModel.uiState.collect { state ->
+                    chatViewModel.setStatus(state.statusText)
+                }
+            }
+        }
         RuntimeServiceRegistry.setClientLifecycleListener(permissionHandlerToken) { handleRuntimeClientLifecycleChanged() }
         connectIfAvailable()
     }
@@ -339,7 +352,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 isAllCaps = false
                 setOnClickListener {
                     scheduler.cancel()
-                    status.text = "已请求取消当前 Agent 任务…"
+                    chatViewModel.setStatus("已请求取消当前 Agent 任务…")
                 }
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         }
@@ -439,7 +452,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
 
     private fun resolveUnknownAgentStep(taskId: String, stepId: String, verifiedOutput: String?, retry: Boolean) {
         if (activeTaskScheduler != null) {
-            status.text = "当前仍有 Agent 任务执行，请先等待或取消"
+            chatViewModel.setStatus("当前仍有 Agent 任务执行，请先等待或取消")
             return
         }
         agentWorker.execute {
@@ -455,13 +468,13 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 store.save(updated)
                 main.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = if (retry) "已授权重试；请继续恢复任务" else "已记录人工核实结果"
+                        chatViewModel.setStatus(if (retry) "已授权重试；请继续恢复任务" else "已记录人工核实结果")
                         if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
                     }
                 }
             } catch (failure: Exception) {
                 main.post {
-                    if (!isFinishing && !isDestroyed) status.text = "处理未知执行结果失败：${failure.message ?: "未知错误"}"
+                    if (!isFinishing && !isDestroyed) chatViewModel.setStatus("处理未知执行结果失败：${failure.message ?: "未知错误"}")
                 }
             } finally { store.close() }
         }
@@ -469,20 +482,20 @@ class NativeWorkbenchActivity : AppCompatActivity() {
 
     private fun startAgentTask(goal: String) {
         if (goal.isBlank() || goal.length > 4_000) {
-            status.text = "任务描述不能为空，且不能超过 4000 个字符"
+            chatViewModel.setStatus("任务描述不能为空，且不能超过 4000 个字符")
             return
         }
         if (activeTaskScheduler != null) {
-            status.text = "当前已有 Agent 任务运行，请先等待或取消"
+            chatViewModel.setStatus("当前已有 Agent 任务运行，请先等待或取消")
             return
         }
         val client = RuntimeServiceRegistry.activeClient
         val workspace = RuntimeServiceRegistry.activeWorkspace
         if (client == null || workspace == null) {
-            status.text = "本机 DSH 未连接，无法规划或执行 Agent 任务"
+            chatViewModel.setStatus("本机 DSH 未连接，无法规划或执行 Agent 任务")
             return
         }
-        status.text = "DSH 正在规划多 Agent 任务…"
+        chatViewModel.setStatus("DSH 正在规划多 Agent 任务…")
         agentWorker.execute {
             val store = AgentTaskStore(applicationContext)
             try {
@@ -490,7 +503,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 store.save(task)
                 main.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = "任务已规划 · 共 ${task.steps.size} 个 Agent 步骤"
+                        chatViewModel.setStatus("任务已规划 · 共 ${task.steps.size} 个 Agent 步骤")
                         if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
                     }
                 }
@@ -502,7 +515,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     onTaskChanged = { changed ->
                         main.post {
                             if (!isFinishing && !isDestroyed) {
-                                status.text = "Agent 任务 · ${changed.status} · ${changed.steps.count { it.status == AgentStepStatus.SUCCEEDED }}/${changed.steps.size}"
+                                chatViewModel.setStatus("Agent 任务 · ${changed.status} · ${changed.steps.count { it.status == AgentStepStatus.SUCCEEDED }}/${changed.steps.size}")
                                 if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
                             }
                         }
@@ -516,7 +529,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 activeTaskScheduler = null
                 main.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = "Agent 任务结束 · ${result.status}"
+                        chatViewModel.setStatus("Agent 任务结束 · ${result.status}")
                         if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
                     }
                 }
@@ -524,7 +537,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 activeTaskScheduler = null
                 main.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = "Agent 任务失败：${failure.message ?: "未知错误"}"
+                        chatViewModel.setStatus("Agent 任务失败：${failure.message ?: "未知错误"}")
                         if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
                     }
                 }
@@ -535,14 +548,14 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     private fun resumeAgentTask(taskId: String) {
-        if (activeTaskScheduler != null) { status.text = "已有 Agent 任务正在运行"; return }
+        if (activeTaskScheduler != null) { chatViewModel.setStatus("已有 Agent 任务正在运行"; return })
         val client = RuntimeServiceRegistry.activeClient
         val workspace = RuntimeServiceRegistry.activeWorkspace
         if (client == null || workspace == null) {
             showMessage("无法恢复任务", "请先启动本机 DSH 运行时并选择原工作区。")
             return
         }
-        status.text = "正在恢复 Agent 任务…"
+        chatViewModel.setStatus("正在恢复 Agent 任务…")
         agentWorker.execute {
             val store = AgentTaskStore(applicationContext)
             try {
@@ -554,7 +567,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     onTaskChanged = { changed ->
                         main.post {
                             if (!isFinishing && !isDestroyed) {
-                                status.text = "恢复任务 · ${changed.status} · ${changed.steps.count { it.status == AgentStepStatus.SUCCEEDED }}/${changed.steps.size}"
+                                chatViewModel.setStatus("恢复任务 · ${changed.status} · ${changed.steps.count { it.status == AgentStepStatus.SUCCEEDED }}/${changed.steps.size}")
                                 if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
                             }
                         }
@@ -564,7 +577,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 activeTaskScheduler = null
                 main.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = "任务恢复结束 · ${result.status}"
+                        chatViewModel.setStatus("任务恢复结束 · ${result.status}")
                         if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
                     }
                 }
@@ -572,7 +585,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 activeTaskScheduler = null
                 main.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = "恢复失败：${failure.message ?: "未知错误"}"
+                        chatViewModel.setStatus("恢复失败：${failure.message ?: "未知错误"}")
                         if (activeTab == TAB_TASKS) showTab(TAB_TASKS)
                     }
                 }
@@ -994,7 +1007,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             text = "停止本机运行时"; isAllCaps = false
             setOnClickListener {
                 LocalRuntimeService.stop(this@NativeWorkbenchActivity)
-                status.text = "正在停止本机 DSH Runtime"
+                chatViewModel.setStatus("正在停止本机 DSH Runtime")
             }
         }, LinearLayout.LayoutParams(-1, dp(46)))
         panel.addView(Button(this).apply {
@@ -1021,7 +1034,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             showMessage("设备 ABI 不支持", "官方 Runtime 目前只提供 arm64-v8a 和 x86_64 的 64 位 PRoot。此设备当前应用进程没有匹配的 64 位 ABI。")
             return
         }
-        status.text = "正在检查官方 Runtime 清单…"
+        chatViewModel.setStatus("正在检查官方 Runtime 清单…")
         worker.execute {
             try {
                 val installer = OfficialRuntimeRootfsInstaller(applicationContext)
@@ -1030,24 +1043,24 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     appVersion = BuildConfig.VERSION_NAME,
                     installedSequence = installer.installedSequence(),
                     onProgress = { asset, done, total ->
-                        main.post { if (!isFinishing && !isDestroyed) status.text = "下载 $asset · $done / $total 字节" }
+                        main.post { if (!isFinishing && !isDestroyed) chatViewModel.setStatus("下载 $asset · $done / $total 字节" })
                     }
                 )
                 val installed = installer.install(downloaded) { layer, entries, total, bytes ->
                     main.post {
-                        if (!isFinishing && !isDestroyed) status.text = "解压 $layer · $entries / $total 项 · $bytes 字节"
+                        if (!isFinishing && !isDestroyed) chatViewModel.setStatus("解压 $layer · $entries / $total 项 · $bytes 字节")
                     }
                 }
                 main.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = "Runtime 已安装：${installed.releaseId} · ${installed.abi}"
+                        chatViewModel.setStatus("Runtime 已安装：${installed.releaseId} · ${installed.abi}")
                         showTab(TAB_SETTINGS)
                     }
                 }
             } catch (failure: Throwable) {
                 main.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = "Runtime 安装失败：${failure.message ?: "未知错误"}"
+                        chatViewModel.setStatus("Runtime 安装失败：${failure.message ?: "未知错误"}")
                         showMessage("Runtime 安装失败", failure.message ?: "请检查网络、存储空间和官方签名。")
                     }
                 }
@@ -1076,10 +1089,10 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 .registerForegroundRuntime(workspace)
             RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
             LocalRuntimeService.start(this)
-            status.text = "正在启动 DSH ACP · ${installed.releaseId}"
+            chatViewModel.setStatus("正在启动 DSH ACP · ${installed.releaseId}")
             awaitOfficialAcp(45)
         } catch (failure: Throwable) {
-            status.text = "Runtime 启动失败：${failure.message ?: "未知错误"}"
+            chatViewModel.setStatus("Runtime 启动失败：${failure.message ?: "未知错误"}")
             showMessage("Runtime 启动失败", failure.message ?: "无法启动本机 DSH。")
         }
     }
@@ -1093,7 +1106,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             } else if (attemptsRemaining > 0) {
                 awaitOfficialAcp(attemptsRemaining - 1)
             } else {
-                status.text = "Runtime 未能在限定时间内建立 ACP 会话，请查看前台服务通知。"
+                chatViewModel.setStatus("Runtime 未能在限定时间内建立 ACP 会话，请查看前台服务通知。")
             }
         }, 1_000)
     }
@@ -1111,7 +1124,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
                 main.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = "已回滚至 ${restored.releaseId}，正在启动…"
+                        chatViewModel.setStatus("已回滚至 ${restored.releaseId}，正在启动…")
                         LocalRuntimeService.start(this)
                         awaitOfficialAcp(45)
                     }
@@ -1119,7 +1132,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             } catch (failure: Throwable) {
                 main.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = "Runtime 回滚失败：${failure.message ?: "未知错误"}"
+                        chatViewModel.setStatus("Runtime 回滚失败：${failure.message ?: "未知错误"}")
                         showMessage("Runtime 回滚失败", failure.message ?: "没有可用的上一版本。")
                     }
                 }
@@ -1139,7 +1152,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 val value = input.text.toString().toIntOrNull()
                 if (value == null || value !in minimum..maximum) showMessage("数值无效", "请输入 $minimum–$maximum 之间的整数。")
                 else runCatching { onSave(value) }.onSuccess {
-                    status.text = "资源限制已保存"; showTab(TAB_SETTINGS)
+                    chatViewModel.setStatus("资源限制已保存"; showTab(TAB_SETTINGS))
                 }.onFailure { showMessage("保存失败", it.message ?: "无法保存设置") }
             }.show()
     }
@@ -1202,7 +1215,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 activeChatSessionId = null
                 connectingClient = null
                 modelSettings = emptyList()
-                status.text = "DSH Runtime 进程已退出，正在由服务尝试恢复…"
+                chatViewModel.setStatus("DSH Runtime 进程已退出，正在由服务尝试恢复…")
             } else if (session == null) {
                 connectIfAvailable()
             }
@@ -1214,7 +1227,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         val client = RuntimeServiceRegistry.activeClient
         val workspace = RuntimeServiceRegistry.activeWorkspace
         if (client == null || workspace == null) {
-            status.text = "本机运行时未连接 · 当前设备仍可使用远程工作台"
+            chatViewModel.setStatus("本机运行时未连接 · 当前设备仍可使用远程工作台")
             return
         }
         if (connectingClient === client) return
@@ -1222,7 +1235,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         val generation = conversationGeneration
         val workspacePath = RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath
         activeWorkspacePath = workspacePath
-        status.text = "正在连接 DSH ACP · ${workspace.name}"
+        chatViewModel.setSession(activeChatSessionId, workspacePath)
+        chatViewModel.setStatus("正在连接 DSH ACP · ${workspace.name}")
         client.setPermissionRequestHandler(::requestPermission)
         RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
         worker.execute {
@@ -1246,6 +1260,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     }
                     session = created
                     activeChatSessionId = created.id
+                    chatViewModel.setSession(created.id, activeWorkspacePath)
                     updateSubscription = listener
                     modelSettings = settings
                     if (restoredMessages.isNotEmpty()) {
@@ -1266,7 +1281,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                             }
                         }
                     }
-                    status.text = "● 本机 DSH 已连接 · 会话 ${created.id.take(8)}"
+                    chatViewModel.setStatus("● 本机 DSH 已连接 · 会话 ${created.id.take(8)}")
                     modelButton?.isEnabled = modelSettings.isNotEmpty()
                     refreshModelButton()
                 }
@@ -1274,7 +1289,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 listener?.close()
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
-                    status.text = "连接失败：${failure.message ?: "ACP 初始化错误"}"
+                    chatViewModel.setStatus("连接失败：${failure.message ?: "ACP 初始化错误"}")
                     addMessage("系统", "无法恢复或创建 DSH 会话。请检查运行时安装和工作区权限。", false)
                 }
             } finally {
@@ -1322,7 +1337,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     .setTitle(setting.label)
                     .setItems(choiceLabels) { _, choiceIndex ->
                         val choice = setting.choices[choiceIndex]
-                        status.text = "正在更新 ${setting.label}…"
+                        chatViewModel.setStatus("正在更新 ${setting.label}…")
                         worker.execute {
                             try {
                                 val updated = AcpModelAdapter(client).select(currentSession.id, setting, choice.value)
@@ -1330,13 +1345,13 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                                     if (!isFinishing && !isDestroyed) {
                                         modelSettings = updated
                                         refreshModelButton()
-                                        status.text = "已更新 ${setting.label}"
+                                        chatViewModel.setStatus("已更新 ${setting.label}")
                                     }
                                 }
                             } catch (failure: Exception) {
                                 main.post {
                                     if (!isFinishing && !isDestroyed) {
-                                        status.text = "模型配置失败：${failure.message ?: "未知错误"}"
+                                        chatViewModel.setStatus("模型配置失败：${failure.message ?: "未知错误"}")
                                     }
                                 }
                             }
@@ -1379,7 +1394,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 assistantMessageIndex = -1
                 messages.removeAllViews()
                 addMessage("DSH", "正在创建新会话…", false)
-                status.text = "正在创建独立的 DSH 会话…"
+                chatViewModel.setStatus("正在创建独立的 DSH 会话…")
                 worker.execute {
                     try {
                         oldSubscription?.close()
@@ -1402,13 +1417,15 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                             }
                             session = created
                             activeChatSessionId = created.id
+                            chatViewModel.setSession(created.id, activeWorkspacePath)
                             activeWorkspacePath = workspacePath
+                            chatViewModel.setSession(activeChatSessionId, workspacePath)
                             modelSettings = settings
                             updateSubscription = listener
                             connectingClient = null
                             messages.removeAllViews()
                             addMessage("DSH", "新会话已就绪。你可以开始新的对话。", false)
-                            status.text = "● 本机 DSH 已连接 · 新会话 ${created.id.take(8)}"
+                            chatViewModel.setStatus("● 本机 DSH 已连接 · 新会话 ${created.id.take(8)}")
                             modelButton?.isEnabled = modelSettings.isNotEmpty()
                             refreshModelButton()
                         }
@@ -1417,7 +1434,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                             if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
                             connectingClient = null
                             addMessage("系统", "新建会话失败：${failure.message ?: "未知错误"}", false)
-                            status.text = "新会话创建失败，正在尝试重新连接…"
+                            chatViewModel.setStatus("新会话创建失败，正在尝试重新连接…")
                             connectIfAvailable()
                         }
                     }
@@ -1440,12 +1457,14 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         addMessage("你", text, true)
         assistantMessage = addMessage("DSH", "正在思考…", false)
         assistantMessageIndex = conversation.lastIndex
+        chatViewModel.setSending(true)
         worker.execute {
             try {
                 val result = client.prompt(current.id, text)
                 main.post {
                     if (requestGeneration != conversationGeneration) return@post
-                    status.text = "本机 Agent · ${result.optString("stopReason", "已完成")}"
+                    chatViewModel.setSending(false)
+                    chatViewModel.setStatus("本机 Agent · ${result.optString("stopReason", "已完成")}")
                     if (assistantMessageIndex in conversation.indices && conversation[assistantMessageIndex].body == "正在思考…") {
                         conversation[assistantMessageIndex].body = "（Agent 未返回文本消息）"
                         assistantMessage?.text = "DSH\n（Agent 未返回文本消息）"
@@ -1460,7 +1479,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         assistantMessage?.text = "DSH\n${conversation[assistantMessageIndex].body}"
                         scheduleTranscriptPersist()
                     }
-                    status.text = "会话请求失败"
+                    chatViewModel.setSending(false)
+                    chatViewModel.setStatus("会话请求失败")
                 }
             }
         }
@@ -1498,7 +1518,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 val state = update.optString("status", "updated")
                 main.post {
                     if (generation != conversationGeneration) return@post
-                    status.text = "工具状态：$state"
+                    chatViewModel.setStatus("工具状态：$state")
                 }
             }
             else -> Unit
@@ -1610,7 +1630,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         session = null
         activeChatSessionId = null
         connectingClient = client
-        status.text = "正在恢复历史会话…"
+        chatViewModel.setStatus("正在恢复历史会话…")
         worker.execute {
             var listener: Closeable? = null
             try {
@@ -1629,7 +1649,9 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     }
                     session = resumed
                     activeChatSessionId = resumed.id
+                    chatViewModel.setSession(resumed.id, activeWorkspacePath)
                     activeWorkspacePath = target.workspacePath
+                    chatViewModel.setSession(resumed.id, target.workspacePath)
                     updateSubscription = listener
                     modelSettings = settings
                     conversation.clear()
@@ -1640,7 +1662,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         messages.addView(createMessageView(message), messageLayoutParams(message))
                     }
                     if (history.isEmpty()) addMessage("DSH", "已恢复此会话，可以继续之前的工作。", false)
-                    status.text = "● 已恢复历史会话 · ${resumed.id.take(8)}"
+                    chatViewModel.setStatus("● 已恢复历史会话 · ${resumed.id.take(8)}")
                     modelButton?.isEnabled = modelSettings.isNotEmpty()
                     refreshModelButton()
                     connectingClient = null
@@ -1651,7 +1673,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
                     oldSubscription?.close()
                     connectingClient = null
-                    status.text = "历史会话恢复失败"
+                    chatViewModel.setStatus("历史会话恢复失败")
                     showMessage("无法恢复会话", failure.message ?: "ACP 服务无法恢复该会话。")
                     connectIfAvailable()
                 }
