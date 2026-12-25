@@ -1344,10 +1344,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 val text = block.optString("text")
                 main.post {
                     if (assistantMessageIndex !in conversation.indices) {
-                        addMessage("DSH", "", false)
+                        assistantMessage = addMessage("DSH", "", false)
                         assistantMessageIndex = conversation.lastIndex
-                        assistantMessage = if (activeTab == TAB_CHAT) createMessageView(conversation.last()) else null
-                        if (assistantMessage != null) messages.addView(assistantMessage, messageLayoutParams())
                     }
                     val message = conversation[assistantMessageIndex]
                     if (message.body == "正在思考…") message.body = ""
