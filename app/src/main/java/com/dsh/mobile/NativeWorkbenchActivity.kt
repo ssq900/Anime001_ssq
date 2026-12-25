@@ -51,6 +51,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        restoreConversation(savedInstanceState)
         window.statusBarColor = COLOR_BG
         window.navigationBarColor = COLOR_BG
         buildInterface()
@@ -1431,6 +1432,41 @@ class NativeWorkbenchActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    private fun restoreConversation(state: Bundle?) {
+        val encoded = state?.getString(STATE_CONVERSATION) ?: return
+        runCatching {
+            val saved = org.json.JSONArray(encoded)
+            for (index in 0 until saved.length()) {
+                val item = saved.getJSONObject(index)
+                conversation += ChatMessage(
+                    item.getString("author"),
+                    item.getString("body"),
+                    item.getBoolean("user")
+                )
+            }
+            assistantMessageIndex = state.getInt(STATE_ASSISTANT_INDEX, -1)
+                .takeIf { it in conversation.indices } ?: -1
+        }.onFailure {
+            conversation.clear()
+            assistantMessageIndex = -1
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        val start = (conversation.size - MAX_SAVED_MESSAGES).coerceAtLeast(0)
+        val saved = org.json.JSONArray()
+        conversation.drop(start).forEach { message ->
+            saved.put(org.json.JSONObject()
+                .put("author", message.author)
+                .put("body", message.body.take(MAX_SAVED_MESSAGE_CHARS))
+                .put("user", message.user))
+        }
+        outState.putString(STATE_CONVERSATION, saved.toString())
+        outState.putInt(STATE_ASSISTANT_INDEX,
+            (assistantMessageIndex - start).takeIf { assistantMessageIndex in conversation.indices } ?: -1)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onDestroy() {
         updateSubscription?.close()
         RuntimeServiceRegistry.clearClientLifecycleListener(permissionHandlerToken)
@@ -1447,6 +1483,10 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val STATE_CONVERSATION = "native_workbench_conversation"
+        private const val STATE_ASSISTANT_INDEX = "native_workbench_assistant_index"
+        private const val MAX_SAVED_MESSAGES = 40
+        private const val MAX_SAVED_MESSAGE_CHARS = 4_000
         private const val TAB_CHAT = 0
         private const val TAB_TASKS = 1
         private const val TAB_TERMINAL = 2
