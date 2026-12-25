@@ -28,7 +28,7 @@ class AcpAgentSchedulerConcurrencyTest {
 
             val result = AcpAgentScheduler(client, maxParallelSteps = 2).execute(task, workspace)
 
-            assertEquals(AgentTaskStatus.SUCCEEDED, result.status)
+            assertEquals("Task did not complete: ${result.steps.joinToString { "${it.id}=${it.status} (${it.error})" }}", AgentTaskStatus.SUCCEEDED, result.status)
             assertEquals(workspace.canonicalPath, result.workspacePath)
             assertEquals(2, process.maxConcurrentPrompts.get())
             assertEquals(AgentStepStatus.SUCCEEDED, result.steps.first { it.id == "implement" }.status)
