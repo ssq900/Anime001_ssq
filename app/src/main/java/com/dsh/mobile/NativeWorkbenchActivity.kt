@@ -1262,6 +1262,13 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         }
                     } else if (conversation.isEmpty()) {
                         addMessage("系统", "本机 DSH 会话已就绪。模型和推理强度由 DSH 的 ACP 配置目录提供。", false)
+                    } else {
+                        val snapshot = conversation.toList()
+                        snapshot.forEach { message ->
+                            worker.execute {
+                                runCatching { chatStore.appendMessage(created!!.id, message.author, message.body, message.user) }
+                            }
+                        }
                     }
                     status.text = "● 本机 DSH 已连接 · 会话 ${created!!.id.take(8)}"
                     modelButton?.isEnabled = modelSettings.isNotEmpty()
@@ -1379,7 +1386,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 worker.execute {
                     try {
                         oldSubscription?.close()
-                        oldSession?.let { runCatching { client.closeSession(it.id) } }
+                        // Keep the previous ACP session open; local history can resume it later.
                         val workspacePath = RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath
                         val created = client.createSession(workspacePath)
                         check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
@@ -1707,7 +1714,10 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        pendingTranscriptPersist?.let(main::removeCallbacks)
+        pendingTranscriptPersist?.let { pending ->
+            main.removeCallbacks(pending)
+            pending.run()
+        }
         updateSubscription?.close()
         RuntimeServiceRegistry.clearClientLifecycleListener(permissionHandlerToken)
         RuntimeServiceRegistry.clearPermissionRequestHandler(permissionHandlerToken)
