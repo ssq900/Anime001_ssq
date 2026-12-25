@@ -111,7 +111,7 @@ class ChatSessionStore(context: Context) : SQLiteOpenHelper(
         db.update(
             MESSAGES,
             values,
-            "session_id = ? AND sequence = (SELECT MAX(sequence) FROM $MESSAGES WHERE session_id = ? AND is_user = 0)",
+            "session_id = ? AND sequence = (SELECT MAX(sequence) FROM $MESSAGES WHERE session_id = ? AND is_user = 0 AND author = 'DSH')",
             arrayOf(sessionId, sessionId)
         )
         db.update(
