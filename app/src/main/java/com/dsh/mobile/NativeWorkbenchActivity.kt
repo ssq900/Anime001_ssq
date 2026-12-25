@@ -1570,7 +1570,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         }
     }
 
-    private fun resumeConversation(target: ChatSessionStore.SessionSummary) {
+    private fun resumeConversation(target: ChatSessionManager.HistoryItem) {
         val client = RuntimeServiceRegistry.activeClient
         if (client == null || !client.isAlive) {
             showMessage("无法恢复会话", "本机 DSH Runtime 当前未连接。")
