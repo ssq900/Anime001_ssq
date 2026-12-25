@@ -48,8 +48,10 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     @Volatile private var activeChatSessionId: String? = null
     @Volatile private var activeWorkspacePath: String? = null
     private var pendingTranscriptPersist: Runnable? = null
-    private val conversation = mutableListOf<ChatMessage>()
-    private var assistantMessageIndex = -1
+    private val conversation: List<ChatMessageUi> get() = chatViewModel.uiState.value.messages
+    private var assistantMessageIndex: Int
+        get() = chatViewModel.uiState.value.assistantMessageIndex
+        set(value) = chatViewModel.setAssistantMessageIndex(value)
     @Volatile private var conversationGeneration = 0
     private var approvalCount = 0
     private var modelSettings: List<ModelSetting> = emptyList()
@@ -57,8 +59,6 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private var activeTab = TAB_CHAT
     private val permissionHandlerToken = Any()
     @Volatile private var activeTaskScheduler: AcpAgentScheduler? = null
-
-    private data class ChatMessage(val author: String, var body: String, val user: Boolean)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1265,8 +1265,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     updateSubscription = listener
                     modelSettings = settings
                     if (restoredMessages.isNotEmpty()) {
-                        conversation.clear()
-                        restoredMessages.forEach { conversation += ChatMessage(it.author, it.body, it.user) }
+                        chatViewModel.clearMessages()
+                        chatViewModel.replaceMessages(restoredMessages.map { ChatMessageUi(it.author, it.body, it.user) })
                         assistantMessageIndex = -1
                         messages.removeAllViews()
                         conversation.forEach { message ->
@@ -1371,7 +1371,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         if (client == null || workspace == null) {
             conversationGeneration++
             activeChatSessionId = null
-            conversation.clear()
+            chatViewModel.clearMessages()
             assistantMessage = null
             assistantMessageIndex = -1
             if (::messages.isInitialized) messages.removeAllViews()
@@ -1390,7 +1390,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 activeChatSessionId = null
                 updateSubscription = null
                 connectingClient = client
-                conversation.clear()
+                chatViewModel.clearMessages()
                 assistantMessage = null
                 assistantMessageIndex = -1
                 messages.removeAllViews()
@@ -1467,7 +1467,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     chatViewModel.setSending(false)
                     chatViewModel.setStatus("本机 Agent · ${result.optString("stopReason", "已完成")}")
                     if (assistantMessageIndex in conversation.indices && conversation[assistantMessageIndex].body == "正在思考…") {
-                        conversation[assistantMessageIndex].body = "（Agent 未返回文本消息）"
+                        chatViewModel.updateMessage(assistantMessageIndex) { it.copy(body = "（Agent 未返回文本消息）") }
                         assistantMessage?.text = "DSH\n（Agent 未返回文本消息）"
                         scheduleTranscriptPersist()
                     }
@@ -1476,7 +1476,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 main.post {
                     if (requestGeneration != conversationGeneration) return@post
                     if (assistantMessageIndex in conversation.indices) {
-                        conversation[assistantMessageIndex].body = "请求失败：${failure.message ?: "未知错误"}"
+                        chatViewModel.updateMessage(assistantMessageIndex) { it.copy(body = "请求失败：${failure.message ?: "未知错误"}") }
                         assistantMessage?.text = "DSH\n${conversation[assistantMessageIndex].body}"
                         scheduleTranscriptPersist()
                     }
@@ -1501,9 +1501,11 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         assistantMessageIndex = conversation.lastIndex
                     }
                     val message = conversation[assistantMessageIndex]
-                    if (message.body == "正在思考…") message.body = ""
-                    message.body += text
-                    assistantMessage?.text = "${message.author}\n${message.body}"
+                    chatViewModel.updateMessage(assistantMessageIndex) {
+                        it.copy(body = (if (it.body == "正在思考…") "" else it.body) + text)
+                    }
+                    val updatedMessage = conversation[assistantMessageIndex]
+                    assistantMessage?.text = "${updatedMessage.author}\n${updatedMessage.body}"
                     scheduleTranscriptPersist()
                     if (activeTab == TAB_CHAT) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
                 }
@@ -1655,8 +1657,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     chatViewModel.setSession(resumed.id, target.workspacePath)
                     updateSubscription = listener
                     modelSettings = settings
-                    conversation.clear()
-                    history.forEach { conversation += ChatMessage(it.author, it.body, it.user) }
+                    chatViewModel.clearMessages()
+                    chatViewModel.replaceMessages(history.map { ChatMessageUi(it.author, it.body, it.user) })
                     assistantMessageIndex = -1
                     messages.removeAllViews()
                     conversation.forEach { message ->
@@ -1715,8 +1717,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     private fun addMessage(author: String, body: String, user: Boolean): TextView {
-        val message = ChatMessage(author, body, user)
-        conversation += message
+        val message = ChatMessageUi(author, body, user)
+        chatViewModel.appendMessage(message)
         activeChatSessionId?.let { sessionId ->
             worker.execute { runCatching { chatSessions.saveMessage(sessionId, author, body, user) } }
         }
@@ -1728,7 +1730,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         return bubble
     }
 
-    private fun createMessageView(message: ChatMessage) = TextView(this).apply {
+    private fun createMessageView(message: ChatMessageUi) = TextView(this).apply {
         text = "${message.author}\n${message.body}"
         textSize = 13f
         setTextColor(COLOR_TEXT)
@@ -1744,7 +1746,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         }
     }
 
-    private fun messageLayoutParams(message: ChatMessage? = null) =
+    private fun messageLayoutParams(message: ChatMessageUi? = null) =
         LinearLayout.LayoutParams(-2, -2).apply {
             gravity = if (message?.user == true) Gravity.END else Gravity.START
             bottomMargin = dp(8)
@@ -1764,16 +1766,16 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             val saved = org.json.JSONArray(encoded)
             for (index in 0 until saved.length()) {
                 val item = saved.getJSONObject(index)
-                conversation += ChatMessage(
+                chatViewModel.appendMessage(ChatMessageUi(
                     item.getString("author"),
                     item.getString("body"),
                     item.getBoolean("user")
-                )
+                ))
             }
             assistantMessageIndex = state.getInt(STATE_ASSISTANT_INDEX, -1)
                 .takeIf { it in conversation.indices } ?: -1
         }.onFailure {
-            conversation.clear()
+            chatViewModel.clearMessages()
             assistantMessageIndex = -1
         }
     }
