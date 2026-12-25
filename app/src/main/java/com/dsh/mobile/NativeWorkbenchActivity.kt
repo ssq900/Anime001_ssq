@@ -28,6 +28,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private val agentWorker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val resourceSettings by lazy { AgentResourceSettings(applicationContext) }
+    private val chatStore by lazy { ChatSessionStore(applicationContext) }
     private val navigationButtons = mutableMapOf<Int, Button>()
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
@@ -38,6 +39,9 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     @Volatile private var connectingClient: AcpStdioClient? = null
     private var updateSubscription: Closeable? = null
     private var assistantMessage: TextView? = null
+    @Volatile private var activeChatSessionId: String? = null
+    @Volatile private var activeWorkspacePath: String? = null
+    private var pendingTranscriptPersist: Runnable? = null
     private val conversation = mutableListOf<ChatMessage>()
     private var assistantMessageIndex = -1
     @Volatile private var conversationGeneration = 0
@@ -175,6 +179,14 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             background = rounded(COLOR_PANEL, 18)
             setOnClickListener { showModelSettings() }
         }
+        top.addView(Button(this).apply {
+            text = "历史"
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(COLOR_TEXT)
+            background = rounded(COLOR_PANEL, 18)
+            setOnClickListener { showConversationHistory() }
+        }, LinearLayout.LayoutParams(-2, dp(38)).apply { marginEnd = dp(6) })
         top.addView(modelButton, LinearLayout.LayoutParams(-2, dp(38)))
         content.addView(top)
 
@@ -1206,35 +1218,61 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         }
         if (connectingClient === client) return
         connectingClient = client
+        val generation = conversationGeneration
+        val workspacePath = RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath
+        activeWorkspacePath = workspacePath
         status.text = "正在连接 DSH ACP · ${workspace.name}"
         client.setPermissionRequestHandler(::requestPermission)
         RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
         worker.execute {
+            var listener: Closeable? = null
+            var created: AcpStdioClient.Session? = null
             try {
-                val created = client.createSession(RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath)
-                check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
-                    "DSH Runtime restarted while the ACP session was being created"
+                val previous = chatStore.recentSessions(workspacePath, 1).firstOrNull()
+                val resumed = previous?.let {
+                    runCatching { client.resumeSession(it.sessionId, workspacePath) }.getOrNull()
                 }
-                session = created
-                modelSettings = AcpModelAdapter(client).readSettings(created.configOptions)
-                val listenerGeneration = conversationGeneration
-                updateSubscription = client.addSessionUpdateListener { params ->
-                    if (params.optString("sessionId") == created.id) handleSessionUpdate(params, listenerGeneration)
+                created = resumed ?: client.createSession(workspacePath)
+                check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
+                    "DSH Runtime restarted while the ACP session was being connected"
+                }
+                val restoredMessages = if (resumed != null) chatStore.messages(created.id) else emptyList()
+                chatStore.saveSession(created.id, workspacePath)
+                val settings = AcpModelAdapter(client).readSettings(created.configOptions)
+                listener = client.addSessionUpdateListener { params ->
+                    if (params.optString("sessionId") == created?.id) handleSessionUpdate(params, generation)
                 }
                 main.post {
-                    if (isFinishing || isDestroyed) return@post
-                    status.text = "● 本机 DSH 已连接 · 会话 ${created.id.take(8)}"
-                    modelButton?.isEnabled = modelSettings.isNotEmpty()
-                    refreshModelButton()
-                    if (activeTab == TAB_CHAT) {
+                    if (generation != conversationGeneration || isFinishing || isDestroyed) {
+                        listener?.close()
+                        worker.execute { runCatching { client.closeSession(created!!.id) } }
+                        return@post
+                    }
+                    session = created
+                    activeChatSessionId = created!!.id
+                    updateSubscription = listener
+                    modelSettings = settings
+                    if (restoredMessages.isNotEmpty()) {
+                        conversation.clear()
+                        restoredMessages.forEach { conversation += ChatMessage(it.author, it.body, it.user) }
+                        assistantMessageIndex = -1
                         messages.removeAllViews()
+                        conversation.forEach { message ->
+                            messages.addView(createMessageView(message), messageLayoutParams(message))
+                        }
+                    } else if (conversation.isEmpty()) {
                         addMessage("系统", "本机 DSH 会话已就绪。模型和推理强度由 DSH 的 ACP 配置目录提供。", false)
                     }
+                    status.text = "● 本机 DSH 已连接 · 会话 ${created!!.id.take(8)}"
+                    modelButton?.isEnabled = modelSettings.isNotEmpty()
+                    refreshModelButton()
                 }
             } catch (failure: Exception) {
+                listener?.close()
                 main.post {
+                    if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
                     status.text = "连接失败：${failure.message ?: "ACP 初始化错误"}"
-                    addMessage("系统", "无法创建 DSH 会话。请检查运行时安装和工作区权限。", false)
+                    addMessage("系统", "无法恢复或创建 DSH 会话。请检查运行时安装和工作区权限。", false)
                 }
             } finally {
                 if (connectingClient === client) connectingClient = null
@@ -1342,10 +1380,12 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     try {
                         oldSubscription?.close()
                         oldSession?.let { runCatching { client.closeSession(it.id) } }
-                        val created = client.createSession(RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath)
+                        val workspacePath = RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath
+                        val created = client.createSession(workspacePath)
                         check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
                             "DSH Runtime restarted while the new ACP session was being created"
                         }
+                        chatStore.saveSession(created.id, workspacePath)
                         val settings = AcpModelAdapter(client).readSettings(created.configOptions)
                         val listener = client.addSessionUpdateListener { params ->
                             if (params.optString("sessionId") == created.id) handleSessionUpdate(params, generation)
@@ -1357,6 +1397,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                                 return@post
                             }
                             session = created
+                            activeChatSessionId = created.id
+                            activeWorkspacePath = workspacePath
                             modelSettings = settings
                             updateSubscription = listener
                             connectingClient = null
@@ -1435,6 +1477,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     if (message.body == "正在思考…") message.body = ""
                     message.body += text
                     assistantMessage?.text = "${message.author}\n${message.body}"
+                    scheduleTranscriptPersist()
                     if (activeTab == TAB_CHAT) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
                 }
             }
@@ -1453,6 +1496,102 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 }
             }
             else -> Unit
+        }
+    }
+
+    private fun scheduleTranscriptPersist() {
+        val sessionId = activeChatSessionId ?: return
+        val message = conversation.getOrNull(assistantMessageIndex) ?: return
+        val body = message.body
+        pendingTranscriptPersist?.let(main::removeCallbacks)
+        val pending = Runnable {
+            worker.execute { runCatching { chatStore.updateLatestAssistantMessage(sessionId, body) } }
+        }
+        pendingTranscriptPersist = pending
+        main.postDelayed(pending, 700)
+    }
+
+    private fun showConversationHistory() {
+        val workspacePath = activeWorkspacePath
+            ?: RuntimeServiceRegistry.activeGuestWorkspace
+            ?: RuntimeServiceRegistry.activeWorkspace?.canonicalPath
+        if (workspacePath == null) {
+            showMessage("聊天历史", "连接本机工作区后即可查看本地历史会话。")
+            return
+        }
+        worker.execute {
+            val history = runCatching { chatStore.recentSessions(workspacePath) }.getOrDefault(emptyList())
+            main.post {
+                if (isFinishing || isDestroyed) return@post
+                if (history.isEmpty()) {
+                    showMessage("聊天历史", "当前工作区还没有保存的历史会话。")
+                    return@post
+                }
+                val labels = history.map { item ->
+                    "${item.title.ifBlank { "新对话" }}  ·  ${item.messageCount} 条消息"
+                }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("历史会话")
+                    .setItems(labels) { _, index -> resumeConversation(history[index]) }
+                    .setNegativeButton("关闭", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun resumeConversation(target: ChatSessionStore.SessionSummary) {
+        val client = RuntimeServiceRegistry.activeClient
+        if (client == null || !client.isAlive) {
+            showMessage("无法恢复会话", "本机 DSH Runtime 当前未连接。")
+            return
+        }
+        val generation = ++conversationGeneration
+        val oldSubscription = updateSubscription
+        updateSubscription = null
+        session = null
+        connectingClient = client
+        status.text = "正在恢复历史会话…"
+        worker.execute {
+            var listener: Closeable? = null
+            try {
+                val resumed = client.resumeSession(target.sessionId, target.workspacePath)
+                val settings = AcpModelAdapter(client).readSettings(resumed.configOptions)
+                val history = chatStore.messages(target.sessionId)
+                listener = client.addSessionUpdateListener { params ->
+                    if (params.optString("sessionId") == resumed.id) handleSessionUpdate(params, generation)
+                }
+                oldSubscription?.close()
+                main.post {
+                    if (generation != conversationGeneration || isFinishing || isDestroyed) {
+                        listener?.close()
+                        return@post
+                    }
+                    session = resumed
+                    activeChatSessionId = resumed.id
+                    activeWorkspacePath = target.workspacePath
+                    updateSubscription = listener
+                    modelSettings = settings
+                    conversation.clear()
+                    history.forEach { conversation += ChatMessage(it.author, it.body, it.user) }
+                    assistantMessageIndex = -1
+                    messages.removeAllViews()
+                    conversation.forEach { message ->
+                        messages.addView(createMessageView(message), messageLayoutParams(message))
+                    }
+                    status.text = "● 已恢复历史会话 · ${resumed.id.take(8)}"
+                    refreshModelButton()
+                    connectingClient = null
+                }
+            } catch (failure: Exception) {
+                listener?.close()
+                main.post {
+                    if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
+                    connectingClient = null
+                    status.text = "历史会话恢复失败"
+                    showMessage("无法恢复会话", failure.message ?: "ACP 服务无法恢复该会话。")
+                    connectIfAvailable()
+                }
+            }
         }
     }
 
@@ -1491,6 +1630,9 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private fun addMessage(author: String, body: String, user: Boolean): TextView {
         val message = ChatMessage(author, body, user)
         conversation += message
+        activeChatSessionId?.let { sessionId ->
+            worker.execute { runCatching { chatStore.appendMessage(sessionId, author, body, user) } }
+        }
         val bubble = createMessageView(message)
         if (activeTab == TAB_CHAT && ::messages.isInitialized) {
             messages.addView(bubble, messageLayoutParams(message))
@@ -1565,15 +1707,12 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pendingTranscriptPersist?.let(main::removeCallbacks)
         updateSubscription?.close()
         RuntimeServiceRegistry.clearClientLifecycleListener(permissionHandlerToken)
         RuntimeServiceRegistry.clearPermissionRequestHandler(permissionHandlerToken)
         RuntimeServiceRegistry.activeClient?.setPermissionRequestHandler { "reject-once" }
-        val active = session
-        val client = RuntimeServiceRegistry.activeClient
-        if (active != null && client != null) {
-            worker.execute { runCatching { client.closeSession(active.id) } }
-        }
+        // Keep ACP sessions alive so their IDs can be resumed from local history.
         worker.shutdown()
         agentWorker.shutdown()
         super.onDestroy()
