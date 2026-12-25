@@ -84,6 +84,11 @@ class ChatSessionManager(context: Context) : Closeable {
         }
     }
 
+    fun rename(sessionId: String, title: String) {
+        require(sessionId.isNotBlank())
+        store.renameSession(sessionId, title)
+    }
+
     fun delete(sessionId: String) {
         require(sessionId.isNotBlank())
         store.deleteSession(sessionId)
