@@ -10,11 +10,26 @@ import java.io.Closeable
  * ACP create/resume operations and the durable transcript boundary.
  */
 class ChatSessionManager(context: Context) : Closeable {
+    data class HistoryItem(
+        val sessionId: String,
+        val title: String,
+        val workspacePath: String,
+        val updatedAt: Long,
+        val messageCount: Int
+    )
+
+    data class Message(
+        val sequence: Long,
+        val author: String,
+        val body: String,
+        val user: Boolean
+    )
+
     data class Conversation(
         val session: AcpStdioClient.Session,
         val workspacePath: String,
         val modelSettings: List<ModelSetting>,
-        val messages: List<ChatSessionStore.StoredMessage>,
+        val messages: List<Message>,
         val resumed: Boolean
     )
 
@@ -48,21 +63,25 @@ class ChatSessionManager(context: Context) : Closeable {
         return create(client, workspacePath)
     }
 
-    fun open(client: AcpStdioClient, target: ChatSessionStore.SessionSummary): Conversation {
+    fun open(client: AcpStdioClient, target: HistoryItem): Conversation {
         requireWorkspace(target.workspacePath)
         val session = client.resumeSession(target.sessionId, target.workspacePath)
         return Conversation(
             session = session,
             workspacePath = target.workspacePath,
             modelSettings = AcpModelAdapter(client).readSettings(session.configOptions),
-            messages = store.messages(target.sessionId),
+            messages = store.messages(target.sessionId).map {
+                Message(it.sequence, it.author, it.body, it.user)
+            },
             resumed = true
         )
     }
 
-    fun history(workspacePath: String, limit: Int = 30): List<ChatSessionStore.SessionSummary> {
+    fun history(workspacePath: String, limit: Int = 30): List<HistoryItem> {
         requireWorkspace(workspacePath)
-        return store.recentSessions(workspacePath, limit)
+        return store.recentSessions(workspacePath, limit).map {
+            HistoryItem(it.sessionId, it.title, it.workspacePath, it.updatedAt, it.messageCount)
+        }
     }
 
     fun delete(sessionId: String) {
