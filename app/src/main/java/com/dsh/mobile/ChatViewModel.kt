@@ -20,7 +20,7 @@ data class ChatUiState(
     val isSending: Boolean = false,
     val messages: List<ChatMessageUi> = emptyList(),
     val assistantMessageIndex: Int = -1
-
+)
 
 class ChatViewModel : ViewModel() {
     private val mutableUiState = MutableStateFlow(ChatUiState())
