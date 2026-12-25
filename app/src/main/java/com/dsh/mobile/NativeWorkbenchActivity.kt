@@ -1245,7 +1245,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) {
                         listener?.close()
-                        worker.execute { runCatching { client.closeSession(created!!.id) } }
+                        if (resumed == null) worker.execute { runCatching { client.closeSession(created!!.id) } }
                         return@post
                     }
                     session = created
@@ -1371,10 +1371,10 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             .setMessage("新对话会创建独立的 ACP 会话上下文，不会沿用当前聊天的模型对话历史。")
             .setNegativeButton("取消", null)
             .setPositiveButton("新建") { _, _ ->
-                val oldSession = session
                 val oldSubscription = updateSubscription
                 val generation = ++conversationGeneration
                 session = null
+                activeChatSessionId = null
                 updateSubscription = null
                 connectingClient = client
                 conversation.clear()
@@ -1587,7 +1587,9 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     conversation.forEach { message ->
                         messages.addView(createMessageView(message), messageLayoutParams(message))
                     }
+                    if (history.isEmpty()) addMessage("DSH", "已恢复此会话，可以继续之前的工作。", false)
                     status.text = "● 已恢复历史会话 · ${resumed.id.take(8)}"
+                    modelButton?.isEnabled = modelSettings.isNotEmpty()
                     refreshModelButton()
                     connectingClient = null
                 }
