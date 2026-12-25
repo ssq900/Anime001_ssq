@@ -16,7 +16,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.activity.viewModels
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit
 
 /** Native chat and approval surface backed by the real DSH ACP transport. */
 class NativeWorkbenchActivity : AppCompatActivity() {
-    private val chatViewModel: ChatViewModel by viewModels()
+    private lateinit var chatViewModel: ChatViewModel
     private val worker = Executors.newSingleThreadExecutor()
     private val agentWorker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -62,6 +62,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        chatViewModel = ViewModelProvider(this)[ChatViewModel::class.java]
         restoreConversation(savedInstanceState)
         window.statusBarColor = COLOR_BG
         window.navigationBarColor = COLOR_BG
