@@ -1452,6 +1452,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     if (assistantMessageIndex in conversation.indices && conversation[assistantMessageIndex].body == "正在思考…") {
                         conversation[assistantMessageIndex].body = "（Agent 未返回文本消息）"
                         assistantMessage?.text = "DSH\n（Agent 未返回文本消息）"
+                        scheduleTranscriptPersist()
                     }
                 }
             } catch (failure: Exception) {
@@ -1460,6 +1461,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     if (assistantMessageIndex in conversation.indices) {
                         conversation[assistantMessageIndex].body = "请求失败：${failure.message ?: "未知错误"}"
                         assistantMessage?.text = "DSH\n${conversation[assistantMessageIndex].body}"
+                        scheduleTranscriptPersist()
                     }
                     status.text = "会话请求失败"
                 }
@@ -1593,6 +1595,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 listener?.close()
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
+                    oldSubscription?.close()
                     connectingClient = null
                     status.text = "历史会话恢复失败"
                     showMessage("无法恢复会话", failure.message ?: "ACP 服务无法恢复该会话。")
