@@ -69,7 +69,7 @@ class AcpStdioClient(
             .put("clientInfo", JSONObject().put("name", clientName).put("version", clientVersion))
             .put("clientCapabilities", JSONObject()))
 
-    overridefun createSession(absoluteWorkspace: String, timeout: Long = DEFAULT_REQUEST_TIMEOUT_SECONDS): Session {
+    overridefun createSession(absoluteWorkspace: String, timeout: Long): Session {
         require(absoluteWorkspace.startsWith("/")) { "ACP workspace must be an absolute path" }
         val result = request("session/new", JSONObject()
             .put("cwd", absoluteWorkspace)
@@ -109,7 +109,7 @@ class AcpStdioClient(
     overridefun prompt(
         sessionId: String,
         text: String,
-        timeout: Long = DEFAULT_PROMPT_TIMEOUT_SECONDS
+        timeout: Long
     ): JSONObject {
         require(sessionId.isNotBlank() && text.isNotBlank())
         val content = JSONArray().put(JSONObject().put("type", "text").put("text", text))
