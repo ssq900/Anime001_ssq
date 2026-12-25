@@ -48,8 +48,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     @Volatile private var connectingClient: AcpStdioClient? = null
     private var updateSubscription: Closeable? = null
     private var assistantMessage: TextView? = null
-    @Volatile private var activeChatSessionId: String? = null
-    @Volatile private var activeWorkspacePath: String? = null
+    private val activeChatSessionId: String? get() = chatViewModel.uiState.value.activeSessionId
+    private val activeWorkspacePath: String? get() = chatViewModel.uiState.value.workspacePath
     private var pendingTranscriptPersist: Runnable? = null
     private val conversation: List<ChatMessageUi> get() = chatViewModel.uiState.value.messages
     private var assistantMessageIndex: Int
@@ -1216,7 +1216,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 updateSubscription?.close()
                 updateSubscription = null
                 session = null
-                activeChatSessionId = null
+                chatViewModel.setSession(null, activeWorkspacePath)
                 connectingClient = null
                 modelSettings = emptyList()
                 chatViewModel.setStatus("DSH Runtime 进程已退出，正在由服务尝试恢复…")
@@ -1238,7 +1238,6 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         connectingClient = client
         val generation = conversationGeneration
         val workspacePath = RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath
-        activeWorkspacePath = workspacePath
         chatViewModel.setSession(activeChatSessionId, workspacePath)
         chatViewModel.setStatus("正在连接 DSH ACP · ${workspace.name}")
         client.setPermissionRequestHandler(::requestPermission)
@@ -1263,8 +1262,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         return@post
                     }
                     session = created
-                    activeChatSessionId = created.id
-                    chatViewModel.setSession(created.id, activeWorkspacePath)
+                    chatViewModel.setSession(created.id, workspacePath)
                     updateSubscription = listener
                     modelSettings = settings
                     if (restoredMessages.isNotEmpty()) {
@@ -1373,7 +1371,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         val workspace = RuntimeServiceRegistry.activeWorkspace
         if (client == null || workspace == null) {
             conversationGeneration++
-            activeChatSessionId = null
+            chatViewModel.setSession(null, activeWorkspacePath)
             chatViewModel.clearMessages()
             assistantMessage = null
             assistantMessageIndex = -1
@@ -1390,7 +1388,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 val oldSubscription = updateSubscription
                 val generation = ++conversationGeneration
                 session = null
-                activeChatSessionId = null
+                chatViewModel.setSession(null, activeWorkspacePath)
                 updateSubscription = null
                 connectingClient = client
                 chatViewModel.clearMessages()
@@ -1420,10 +1418,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                                 return@post
                             }
                             session = created
-                            activeChatSessionId = created.id
-                            chatViewModel.setSession(created.id, activeWorkspacePath)
-                            activeWorkspacePath = workspacePath
-                            chatViewModel.setSession(activeChatSessionId, workspacePath)
+                            chatViewModel.setSession(created.id, workspacePath)
                             modelSettings = settings
                             updateSubscription = listener
                             connectingClient = null
@@ -1634,7 +1629,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         val oldSubscription = updateSubscription
         updateSubscription = null
         session = null
-        activeChatSessionId = null
+        chatViewModel.setSession(null, activeWorkspacePath)
         connectingClient = client
         chatViewModel.setStatus("正在恢复历史会话…")
         worker.execute {
@@ -1654,9 +1649,6 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         return@post
                     }
                     session = resumed
-                    activeChatSessionId = resumed.id
-                    chatViewModel.setSession(resumed.id, activeWorkspacePath)
-                    activeWorkspacePath = target.workspacePath
                     chatViewModel.setSession(resumed.id, target.workspacePath)
                     updateSubscription = listener
                     modelSettings = settings
