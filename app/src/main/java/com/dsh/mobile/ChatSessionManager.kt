@@ -58,7 +58,14 @@ class ChatSessionManager(context: Context) : Closeable {
         requireWorkspace(workspacePath)
         val latest = store.recentSessions(workspacePath, 1).firstOrNull()
         if (latest != null) {
-            val resumed = runCatching { open(client, latest) }.getOrNull()
+            val target = HistoryItem(
+                sessionId = latest.sessionId,
+                title = latest.title,
+                workspacePath = latest.workspacePath,
+                updatedAt = latest.updatedAt,
+                messageCount = latest.messageCount
+            )
+            val resumed = runCatching { open(client, target) }.getOrNull()
             if (resumed != null) return resumed
         }
         return create(client, workspacePath)
