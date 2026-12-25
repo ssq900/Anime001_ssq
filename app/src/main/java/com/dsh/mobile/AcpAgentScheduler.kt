@@ -19,7 +19,7 @@ import java.util.UUID
  * persistence are serialized while ACP requests remain multiplexed.
  */
 class AcpAgentScheduler(
-    private val client: AcpStdioClient,
+    private val client: AcpGateway,
     private val store: AgentTaskStore? = null,
     private val maxAttemptsPerStep: Int = 2,
     private val onTaskChanged: (AgentTask) -> Unit = {},
