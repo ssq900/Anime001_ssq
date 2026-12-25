@@ -1486,7 +1486,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         conversation += message
         val bubble = createMessageView(message)
         if (activeTab == TAB_CHAT && ::messages.isInitialized) {
-            messages.addView(bubble, messageLayoutParams())
+            messages.addView(bubble, messageLayoutParams(message))
             if (::scroll.isInitialized) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
         return bubble
