@@ -1,0 +1,105 @@
+package com.dsh.mobile
+
+import android.content.Context
+import java.io.Closeable
+
+/**
+ * Owns chat-session lifecycle and local history operations.
+ *
+ * The Activity remains responsible for rendering and user interaction; this class owns
+ * ACP create/resume operations and the durable transcript boundary.
+ */
+class ChatSessionManager(context: Context) : Closeable {
+    data class Conversation(
+        val session: AcpStdioClient.Session,
+        val workspacePath: String,
+        val modelSettings: List<ModelSetting>,
+        val messages: List<ChatSessionStore.StoredMessage>,
+        val resumed: Boolean
+    )
+
+    private val store = ChatSessionStore(context.applicationContext)
+
+    fun create(client: AcpStdioClient, workspacePath: String): Conversation {
+        requireWorkspace(workspacePath)
+        val session = client.createSession(workspacePath)
+        return try {
+            store.saveSession(session.id, workspacePath)
+            Conversation(
+                session = session,
+                workspacePath = workspacePath,
+                modelSettings = AcpModelAdapter(client).readSettings(session.configOptions),
+                messages = emptyList(),
+                resumed = false
+            )
+        } catch (failure: Exception) {
+            runCatching { client.closeSession(session.id) }
+            throw failure
+        }
+    }
+
+    fun openLatestOrCreate(client: AcpStdioClient, workspacePath: String): Conversation {
+        requireWorkspace(workspacePath)
+        val latest = store.recentSessions(workspacePath, 1).firstOrNull()
+        if (latest != null) {
+            val resumed = runCatching { open(client, latest) }.getOrNull()
+            if (resumed != null) return resumed
+        }
+        return create(client, workspacePath)
+    }
+
+    fun open(client: AcpStdioClient, target: ChatSessionStore.SessionSummary): Conversation {
+        requireWorkspace(target.workspacePath)
+        val session = client.resumeSession(target.sessionId, target.workspacePath)
+        return Conversation(
+            session = session,
+            workspacePath = target.workspacePath,
+            modelSettings = AcpModelAdapter(client).readSettings(session.configOptions),
+            messages = store.messages(target.sessionId),
+            resumed = true
+        )
+    }
+
+    fun history(workspacePath: String, limit: Int = 30): List<ChatSessionStore.SessionSummary> {
+        requireWorkspace(workspacePath)
+        return store.recentSessions(workspacePath, limit)
+    }
+
+    fun delete(sessionId: String) {
+        require(sessionId.isNotBlank())
+        store.deleteSession(sessionId)
+    }
+
+    fun saveMessage(sessionId: String, author: String, body: String, isUser: Boolean) {
+        store.appendMessage(sessionId, author, body, isUser)
+    }
+
+    fun updateLatestAssistantMessage(sessionId: String, body: String) {
+        store.updateLatestAssistantMessage(sessionId, body)
+    }
+
+    fun listen(
+        client: AcpStdioClient,
+        sessionId: String,
+        listener: (org.json.JSONObject) -> Unit
+    ): Closeable {
+        require(sessionId.isNotBlank())
+        return client.addSessionUpdateListener { params ->
+            if (params.optString("sessionId") == sessionId) listener(params)
+        }
+    }
+
+    override fun close() {
+        store.close()
+    }
+
+    private fun requireWorkspace(path: String) {
+        require(path.startsWith("/") && path.length <= MAX_WORKSPACE_PATH_CHARS) {
+            "Chat workspace must be an absolute bounded path"
+        }
+    }
+
+    companion object {
+        private const val MAX_WORKSPACE_PATH_CHARS = 4096
+    }
+}
