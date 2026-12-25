@@ -40,6 +40,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private var assistantMessage: TextView? = null
     private val conversation = mutableListOf<ChatMessage>()
     private var assistantMessageIndex = -1
+    @Volatile private var conversationGeneration = 0
     private var approvalCount = 0
     private var modelSettings: List<ModelSetting> = emptyList()
     private var modelButton: Button? = null
@@ -157,10 +158,13 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             setPadding(dp(2), dp(2), dp(2), dp(10))
         }
         top.addView(TextView(this).apply {
-            text = "新对话"
+            text = "新对话  ＋"
             textSize = 19f
             setTextColor(COLOR_TEXT)
             setTypeface(null, Typeface.BOLD)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { startNewConversation() }
         }, LinearLayout.LayoutParams(0, -2, 1f))
         modelButton = Button(this).apply {
             text = "模型与推理  ▾"
@@ -194,7 +198,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         } else {
             conversation.forEachIndexed { index, message ->
                 val bubble = createMessageView(message)
-                messages.addView(bubble, messageLayoutParams())
+                messages.addView(bubble, messageLayoutParams(message))
                 if (index == assistantMessageIndex) assistantMessage = bubble
             }
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
@@ -1213,8 +1217,9 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 }
                 session = created
                 modelSettings = AcpModelAdapter(client).readSettings(created.configOptions)
+                val listenerGeneration = conversationGeneration
                 updateSubscription = client.addSessionUpdateListener { params ->
-                    if (params.optString("sessionId") == created.id) handleSessionUpdate(params)
+                    if (params.optString("sessionId") == created.id) handleSessionUpdate(params, listenerGeneration)
                 }
                 main.post {
                     if (isFinishing || isDestroyed) return@post
@@ -1303,11 +1308,83 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun startNewConversation() {
+        val client = RuntimeServiceRegistry.activeClient
+        val workspace = RuntimeServiceRegistry.activeWorkspace
+        if (client == null || workspace == null) {
+            conversationGeneration++
+            conversation.clear()
+            assistantMessage = null
+            assistantMessageIndex = -1
+            if (::messages.isInitialized) messages.removeAllViews()
+            addMessage("DSH", "新对话已创建。连接本机运行时后即可开始。", false)
+            return
+        }
+        if (conversation.isEmpty()) return
+        AlertDialog.Builder(this)
+            .setTitle("开始新对话？")
+            .setMessage("新对话会创建独立的 ACP 会话上下文，不会沿用当前聊天的模型对话历史。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("新建") { _, _ ->
+                val oldSession = session
+                val oldSubscription = updateSubscription
+                val generation = ++conversationGeneration
+                session = null
+                updateSubscription = null
+                connectingClient = client
+                conversation.clear()
+                assistantMessage = null
+                assistantMessageIndex = -1
+                messages.removeAllViews()
+                addMessage("DSH", "正在创建新会话…", false)
+                status.text = "正在创建独立的 DSH 会话…"
+                worker.execute {
+                    try {
+                        oldSubscription?.close()
+                        oldSession?.let { runCatching { client.closeSession(it.id) } }
+                        val created = client.createSession(RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath)
+                        check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
+                            "DSH Runtime restarted while the new ACP session was being created"
+                        }
+                        val settings = AcpModelAdapter(client).readSettings(created.configOptions)
+                        val listener = client.addSessionUpdateListener { params ->
+                            if (params.optString("sessionId") == created.id) handleSessionUpdate(params, generation)
+                        }
+                        main.post {
+                            if (generation != conversationGeneration || isFinishing || isDestroyed) {
+                                listener.close()
+                                worker.execute { runCatching { client.closeSession(created.id) } }
+                                return@post
+                            }
+                            session = created
+                            modelSettings = settings
+                            updateSubscription = listener
+                            connectingClient = null
+                            messages.removeAllViews()
+                            addMessage("DSH", "新会话已就绪。你可以开始新的对话。", false)
+                            status.text = "● 本机 DSH 已连接 · 新会话 ${created.id.take(8)}"
+                            modelButton?.isEnabled = modelSettings.isNotEmpty()
+                            refreshModelButton()
+                        }
+                    } catch (failure: Exception) {
+                        main.post {
+                            if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
+                            connectingClient = null
+                            addMessage("系统", "新建会话失败：${failure.message ?: "未知错误"}", false)
+                            status.text = "新会话创建失败"
+                        }
+                    }
+                }
+            }
+            .show()
+    }
+
     private fun sendMessage() {
         val text = composer.text.toString().trim()
         if (text.isEmpty()) return
         val client = RuntimeServiceRegistry.activeClient
         val current = session
+        val requestGeneration = conversationGeneration
         if (client == null || current == null) {
             addMessage("系统", "本机 Agent 尚未连接。请先安装并启动受验证的本机运行时。", false)
             return
@@ -1320,6 +1397,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             try {
                 val result = client.prompt(current.id, text)
                 main.post {
+                    if (requestGeneration != conversationGeneration) return@post
                     status.text = "本机 Agent · ${result.optString("stopReason", "已完成")}"
                     if (assistantMessageIndex in conversation.indices && conversation[assistantMessageIndex].body == "正在思考…") {
                         conversation[assistantMessageIndex].body = "（Agent 未返回文本消息）"
@@ -1328,6 +1406,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 }
             } catch (failure: Exception) {
                 main.post {
+                    if (requestGeneration != conversationGeneration) return@post
                     if (assistantMessageIndex in conversation.indices) {
                         conversation[assistantMessageIndex].body = "请求失败：${failure.message ?: "未知错误"}"
                         assistantMessage?.text = "DSH\n${conversation[assistantMessageIndex].body}"
@@ -1338,7 +1417,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         }
     }
 
-    private fun handleSessionUpdate(params: org.json.JSONObject) {
+    private fun handleSessionUpdate(params: org.json.JSONObject, generation: Int) {
         val update = params.optJSONObject("update") ?: return
         when (update.optString("sessionUpdate")) {
             "agent_message_chunk" -> {
@@ -1346,6 +1425,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 if (block.optString("type") != "text") return
                 val text = block.optString("text")
                 main.post {
+                    if (generation != conversationGeneration) return@post
                     if (assistantMessageIndex !in conversation.indices) {
                         assistantMessage = addMessage("DSH", "", false)
                         assistantMessageIndex = conversation.lastIndex
@@ -1416,13 +1496,23 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         text = "${message.author}\n${message.body}"
         textSize = 13f
         setTextColor(COLOR_TEXT)
+        maxWidth = dp(300)
         setPadding(dp(12), dp(10), dp(12), dp(10))
         background = rounded(if (message.user) 0xff263b55.toInt() else COLOR_PANEL, 14)
+        setTextIsSelectable(true)
+        setOnLongClickListener {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(message.author, message.body))
+            android.widget.Toast.makeText(this@NativeWorkbenchActivity, "已复制消息", android.widget.Toast.LENGTH_SHORT).show()
+            true
+        }
     }
 
-    private fun messageLayoutParams() = LinearLayout.LayoutParams(-1, -2).apply {
-        bottomMargin = dp(8)
-    }
+    private fun messageLayoutParams(message: ChatMessage? = null) =
+        LinearLayout.LayoutParams(-2, -2).apply {
+            gravity = if (message?.user == true) Gravity.END else Gravity.START
+            bottomMargin = dp(8)
+        }
 
     private fun rounded(color: Int, radiusDp: Int) =
         android.graphics.drawable.GradientDrawable().apply {
