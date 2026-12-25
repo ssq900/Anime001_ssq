@@ -1262,7 +1262,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         val snapshot = conversation.toList()
                         snapshot.forEach { message ->
                             worker.execute {
-                                runCatching { chatStore.appendMessage(created.id, message.author, message.body, message.user) }
+                                runCatching { chatSessions.saveMessage(created.id, message.author, message.body, message.user) }
                             }
                         }
                     }
