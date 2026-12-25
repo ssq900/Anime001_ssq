@@ -28,7 +28,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private val agentWorker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val resourceSettings by lazy { AgentResourceSettings(applicationContext) }
-    private val chatStore by lazy { ChatSessionStore(applicationContext) }
+    private val chatSessions by lazy { ChatSessionManager(applicationContext) }
     private val navigationButtons = mutableMapOf<Int, Button>()
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
@@ -1228,24 +1228,20 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         worker.execute {
             var listener: Closeable? = null
             try {
-                val previous = chatStore.recentSessions(workspacePath, 1).firstOrNull()
-                val resumed = previous?.let {
-                    runCatching { client.resumeSession(it.sessionId, workspacePath) }.getOrNull()
-                }
-                val created = resumed ?: client.createSession(workspacePath)
+                val opened = chatSessions.openLatestOrCreate(client, workspacePath)
+                val created = opened.session
                 check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
                     "DSH Runtime restarted while the ACP session was being connected"
                 }
-                val restoredMessages = if (resumed != null) chatStore.messages(created.id) else emptyList()
-                chatStore.saveSession(created.id, workspacePath)
-                val settings = AcpModelAdapter(client).readSettings(created.configOptions)
-                listener = client.addSessionUpdateListener { params ->
-                    if (params.optString("sessionId") == created.id) handleSessionUpdate(params, generation)
+                val restoredMessages = opened.messages
+                val settings = opened.modelSettings
+                listener = chatSessions.listen(client, created.id) { params ->
+                    handleSessionUpdate(params, generation)
                 }
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) {
                         listener?.close()
-                        if (resumed == null) worker.execute { runCatching { client.closeSession(created.id) } }
+                        if (!opened.resumed) worker.execute { runCatching { client.closeSession(created.id) } }
                         return@post
                     }
                     session = created
@@ -1389,14 +1385,14 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         oldSubscription?.close()
                         // Keep the previous ACP session open; local history can resume it later.
                         val workspacePath = RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath
-                        val created = client.createSession(workspacePath)
+                        val opened = chatSessions.create(client, workspacePath)
+                        val created = opened.session
                         check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
                             "DSH Runtime restarted while the new ACP session was being created"
                         }
-                        chatStore.saveSession(created.id, workspacePath)
-                        val settings = AcpModelAdapter(client).readSettings(created.configOptions)
-                        val listener = client.addSessionUpdateListener { params ->
-                            if (params.optString("sessionId") == created.id) handleSessionUpdate(params, generation)
+                        val settings = opened.modelSettings
+                        val listener = chatSessions.listen(client, created.id) { params ->
+                            handleSessionUpdate(params, generation)
                         }
                         main.post {
                             if (generation != conversationGeneration || isFinishing || isDestroyed) {
@@ -1515,7 +1511,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         val body = message.body
         pendingTranscriptPersist?.let(main::removeCallbacks)
         val pending = Runnable {
-            worker.execute { runCatching { chatStore.updateLatestAssistantMessage(sessionId, body) } }
+            worker.execute { runCatching { chatSessions.updateLatestAssistantMessage(sessionId, body) } }
         }
         pendingTranscriptPersist = pending
         main.postDelayed(pending, 700)
@@ -1530,7 +1526,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             return
         }
         worker.execute {
-            val history = runCatching { chatStore.recentSessions(workspacePath) }.getOrDefault(emptyList())
+            val history = runCatching { chatSessions.history(workspacePath) }.getOrDefault(emptyList())
             main.post {
                 if (isFinishing || isDestroyed) return@post
                 if (history.isEmpty()) {
@@ -1565,11 +1561,12 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         worker.execute {
             var listener: Closeable? = null
             try {
-                val resumed = client.resumeSession(target.sessionId, target.workspacePath)
-                val settings = AcpModelAdapter(client).readSettings(resumed.configOptions)
-                val history = chatStore.messages(target.sessionId)
-                listener = client.addSessionUpdateListener { params ->
-                    if (params.optString("sessionId") == resumed.id) handleSessionUpdate(params, generation)
+                val opened = chatSessions.open(client, target)
+                val resumed = opened.session
+                val settings = opened.modelSettings
+                val history = opened.messages
+                listener = chatSessions.listen(client, resumed.id) { params ->
+                    handleSessionUpdate(params, generation)
                 }
                 oldSubscription?.close()
                 main.post {
@@ -1645,7 +1642,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         val message = ChatMessage(author, body, user)
         conversation += message
         activeChatSessionId?.let { sessionId ->
-            worker.execute { runCatching { chatStore.appendMessage(sessionId, author, body, user) } }
+            worker.execute { runCatching { chatSessions.saveMessage(sessionId, author, body, user) } }
         }
         val bubble = createMessageView(message)
         if (activeTab == TAB_CHAT && ::messages.isInitialized) {
@@ -1730,6 +1727,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         RuntimeServiceRegistry.clearPermissionRequestHandler(permissionHandlerToken)
         RuntimeServiceRegistry.activeClient?.setPermissionRequestHandler { "reject-once" }
         // Keep ACP sessions alive so their IDs can be resumed from local history.
+        worker.execute { runCatching { chatSessions.close() } }
         worker.shutdown()
         agentWorker.shutdown()
         super.onDestroy()
