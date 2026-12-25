@@ -82,7 +82,7 @@ class AcpStdioClient(
     override fun resumeSession(
         sessionId: String,
         absoluteWorkspace: String,
-        timeout: Long = DEFAULT_REQUEST_TIMEOUT_SECONDS
+        timeout: Long
     ): Session {
         require(sessionId.isNotBlank() && absoluteWorkspace.startsWith("/"))
         val result = request("session/resume", JSONObject()
