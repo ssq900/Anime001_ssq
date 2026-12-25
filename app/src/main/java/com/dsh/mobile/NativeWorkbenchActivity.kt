@@ -58,72 +58,83 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private fun buildInterface() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(8))
             setBackgroundColor(COLOR_BG)
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(8))
         }
         header.addView(TextView(this).apply {
-            text = "DSH Mobile"
-            textSize = 21f
+            text = "DSH"
+            textSize = 22f
             setTextColor(COLOR_TEXT)
             setTypeface(null, Typeface.BOLD)
+        })
+        header.addView(TextView(this).apply {
+            text = "  ·  AI 工作空间"
+            textSize = 13f
+            setTextColor(COLOR_MUTED)
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(Button(this).apply {
-            text = "返回"
-            setOnClickListener { finish() }
+        header.addView(TextView(this).apply {
+            text = "●"
+            textSize = 12f
+            setTextColor(0xff38c995.toInt())
+            setPadding(dp(8), 0, dp(4), 0)
         })
         root.addView(header)
 
         status = TextView(this).apply {
-            text = "正在检查本机 Agent 运行时…"
-            textSize = 12f
+            text = "正在连接 Agent…"
+            textSize = 11f
             setTextColor(COLOR_MUTED)
-            setPadding(dp(10), dp(9), dp(10), dp(9))
-            background = rounded(COLOR_PANEL, 12)
+            setPadding(dp(18), dp(2), dp(18), dp(9))
         }
-        root.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10); bottomMargin = dp(8) })
-
-        val tabs = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = rounded(COLOR_PANEL, 14)
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-        }
-        tabButtons.clear()
-        listOf("聊天", "任务", "终端", "文件", "Git", "审批", "设置").forEachIndexed { index, label ->
-            val tabButton = Button(this).apply {
-                text = label; textSize = 12f; isAllCaps = false
-                setTextColor(COLOR_TEXT)
-                background = rounded(if (index == activeTab) COLOR_ACCENT else Color.TRANSPARENT, 10)
-                minWidth = dp(58); setPadding(dp(10), 0, dp(10), 0)
-                setOnClickListener { showTab(index) }
-            }
-            tabButtons += tabButton
-            tabs.addView(tabButton, LinearLayout.LayoutParams(-2, dp(42)).apply { marginEnd = dp(4) })
-        }
-        root.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            clipToPadding = false
-            addView(tabs)
-        })
+        root.addView(status)
 
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(4), dp(14), dp(8))
         }
-        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10) })
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val navigation = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            background = rounded(COLOR_PANEL, 18)
+        }
+        listOf("聊天", "任务", "工作区", "设置").forEachIndexed { index, label ->
+            val target = when (index) {
+                0 -> TAB_CHAT
+                1 -> TAB_TASKS
+                2 -> TAB_TOOLS
+                else -> TAB_SETTINGS
+            }
+            navigation.addView(Button(this).apply {
+                text = label
+                textSize = 12f
+                isAllCaps = false
+                setTextColor(COLOR_TEXT)
+                background = rounded(if (target == activeTab || (target == TAB_TOOLS && activeTab in TAB_TERMINAL..TAB_APPROVALS)) COLOR_ACCENT else Color.TRANSPARENT, 12)
+                minHeight = dp(42)
+                setOnClickListener { showTab(target) }
+            }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        }
+        root.addView(navigation, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(dp(12), dp(4), dp(12), dp(8))
+        })
         setContentView(root)
         showTab(TAB_CHAT)
     }
 
     private fun showTab(tab: Int) {
         activeTab = tab
-        tabButtons.forEachIndexed { index, button -> button.background = rounded(if (index == tab) COLOR_ACCENT else Color.TRANSPARENT, 10) }
         content.removeAllViews()
         when (tab) {
             TAB_CHAT -> buildChat()
             TAB_TASKS -> buildTasks()
+            TAB_TOOLS -> buildTools()
             TAB_TERMINAL -> buildTerminal()
             TAB_FILES -> buildFiles()
             TAB_GIT -> buildGit()
@@ -133,55 +144,140 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     private fun buildChat() {
-        val modelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(2), dp(2), dp(10))
+        }
+        top.addView(TextView(this).apply {
+            text = "新对话"
+            textSize = 19f
+            setTextColor(COLOR_TEXT)
+            setTypeface(null, Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
         modelButton = Button(this).apply {
-            text = "模型设置"
+            text = "模型与推理  ▾"
+            textSize = 11f
             isAllCaps = false
             isEnabled = modelSettings.isNotEmpty()
+            setTextColor(COLOR_TEXT)
+            background = rounded(COLOR_PANEL, 18)
             setOnClickListener { showModelSettings() }
         }
-        modelRow.addView(modelButton, LinearLayout.LayoutParams(-1, dp(42)))
-        content.addView(modelRow)
-        scroll = ScrollView(this).apply { isFillViewport = true }
+        top.addView(modelButton, LinearLayout.LayoutParams(-2, dp(38)))
+        content.addView(top)
+
+        scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+        }
         messages = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(2), dp(4), dp(2), dp(8))
+            setPadding(dp(2), dp(8), dp(2), dp(14))
         }
         scroll.addView(messages)
         content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        if (messages.childCount == 0) {
+            if (session == null) {
+                addMessage("DSH", "你好，我是 DSH Agent。连接本机运行时后，可以在这里对话、分析代码并执行经过授权的工作流。", false)
+            } else {
+                addMessage("DSH", "你好！今天想完成什么？描述目标，我会协助你逐步处理。", false)
+            }
+        }
+
+        val composerCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(9), dp(9), dp(8))
+            background = rounded(COLOR_PANEL, 20)
         }
         composer = EditText(this).apply {
-            hint = "向 DSH Agent 发送消息…"
+            hint = "向 DSH 发送消息…"
             setTextColor(COLOR_TEXT)
             setHintTextColor(COLOR_MUTED)
             textSize = 14f
             minLines = 1
-            maxLines = 4
+            maxLines = 5
             imeOptions = EditorInfo.IME_ACTION_SEND
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = rounded(COLOR_PANEL, 14)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setPadding(dp(4), dp(5), dp(4), dp(7))
+            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_SEND) {
-                    sendMessage()
-                    true
-                } else false
+                if (actionId == EditorInfo.IME_ACTION_SEND) { sendMessage(); true } else false
             }
         }
-        row.addView(composer, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(Button(this).apply {
-            text = "发送"
-            isAllCaps = false
-            setOnClickListener { sendMessage() }
-        }, LinearLayout.LayoutParams(-2, dp(48)).apply { marginStart = dp(6) })
-        content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-
-        if (session == null) {
-            addMessage("系统", "本机 DSH 会话尚未连接。请先安装并验证本机运行时，然后启动前台运行服务。", false)
+        composerCard.addView(composer, LinearLayout.LayoutParams(-1, -2))
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
+        actions.addView(TextView(this).apply {
+            text = "Agent 可调用工具 · 操作前请求授权"
+            textSize = 10f
+            setTextColor(COLOR_MUTED)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(Button(this).apply {
+            text = "↑"
+            textSize = 18f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = rounded(COLOR_ACCENT, 24)
+            minWidth = dp(44)
+            minHeight = dp(42)
+            setOnClickListener { sendMessage() }
+        }, LinearLayout.LayoutParams(dp(46), dp(42)))
+        composerCard.addView(actions)
+        content.addView(composerCard, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(3)
+        })
+    }
+
+    private fun buildTools() {
+        addSectionHeading("工作区工具", "在聊天之外管理运行环境与项目资源")
+        listOf(
+            Triple("终端", "运行命令并查看实时输出", TAB_TERMINAL),
+            Triple("文件", "浏览、编辑和管理工作区文件", TAB_FILES),
+            Triple("Git", "查看变更、差异并执行版本控制", TAB_GIT),
+            Triple("权限审批", "查看工具授权与本次会话审批", TAB_APPROVALS)
+        ).forEach { (title, description, target) ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = rounded(COLOR_PANEL, 16)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { showTab(target) }
+            }
+            card.addView(TextView(this).apply {
+                text = title
+                textSize = 16f
+                setTextColor(COLOR_TEXT)
+                setTypeface(null, Typeface.BOLD)
+            })
+            card.addView(TextView(this).apply {
+                text = description
+                textSize = 12f
+                setTextColor(COLOR_MUTED)
+                setPadding(0, dp(5), 0, 0)
+            })
+            content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+        }
+    }
+
+    private fun addSectionHeading(title: String, subtitle: String) {
+        content.addView(TextView(this).apply {
+            text = title
+            textSize = 20f
+            setTextColor(COLOR_TEXT)
+            setTypeface(null, Typeface.BOLD)
+        })
+        content.addView(TextView(this).apply {
+            text = subtitle
+            textSize = 12f
+            setTextColor(COLOR_MUTED)
+            setPadding(0, dp(5), 0, dp(16))
+        })
     }
 
     private fun buildTasks() {
@@ -1324,7 +1420,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         private const val TAB_FILES = 3
         private const val TAB_GIT = 4
         private const val TAB_APPROVALS = 5
-        private const val TAB_SETTINGS = 6
+        private const val TAB_SETTINGS = 6\n        private const val TAB_TOOLS = 7
         private const val COLOR_BG = 0xff0b1020.toInt()
         private const val COLOR_PANEL = 0xff151e30.toInt()
         private const val COLOR_TEXT = 0xfff3f6ff.toInt()
