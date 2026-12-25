@@ -48,6 +48,7 @@ class ChatSessionManager(context: Context) : Closeable {
                 resumed = false
             )
         } catch (failure: Exception) {
+            runCatching { store.deleteSession(session.id) }
             runCatching { client.closeSession(session.id) }
             throw failure
         }
