@@ -1227,13 +1227,12 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
         worker.execute {
             var listener: Closeable? = null
-            var created: AcpStdioClient.Session? = null
             try {
                 val previous = chatStore.recentSessions(workspacePath, 1).firstOrNull()
                 val resumed = previous?.let {
                     runCatching { client.resumeSession(it.sessionId, workspacePath) }.getOrNull()
                 }
-                created = resumed ?: client.createSession(workspacePath)
+                val created = resumed ?: client.createSession(workspacePath)
                 check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
                     "DSH Runtime restarted while the ACP session was being connected"
                 }
@@ -1241,16 +1240,16 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 chatStore.saveSession(created.id, workspacePath)
                 val settings = AcpModelAdapter(client).readSettings(created.configOptions)
                 listener = client.addSessionUpdateListener { params ->
-                    if (params.optString("sessionId") == created?.id) handleSessionUpdate(params, generation)
+                    if (params.optString("sessionId") == created.id) handleSessionUpdate(params, generation)
                 }
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) {
                         listener?.close()
-                        if (resumed == null) worker.execute { runCatching { client.closeSession(created!!.id) } }
+                        if (resumed == null) worker.execute { runCatching { client.closeSession(created.id) } }
                         return@post
                     }
                     session = created
-                    activeChatSessionId = created!!.id
+                    activeChatSessionId = created.id
                     updateSubscription = listener
                     modelSettings = settings
                     if (restoredMessages.isNotEmpty()) {
@@ -1267,11 +1266,11 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         val snapshot = conversation.toList()
                         snapshot.forEach { message ->
                             worker.execute {
-                                runCatching { chatStore.appendMessage(created!!.id, message.author, message.body, message.user) }
+                                runCatching { chatStore.appendMessage(created.id, message.author, message.body, message.user) }
                             }
                         }
                     }
-                    status.text = "● 本机 DSH 已连接 · 会话 ${created!!.id.take(8)}"
+                    status.text = "● 本机 DSH 已连接 · 会话 ${created.id.take(8)}"
                     modelButton?.isEnabled = modelSettings.isNotEmpty()
                     refreshModelButton()
                 }
