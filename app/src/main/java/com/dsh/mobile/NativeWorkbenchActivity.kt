@@ -38,6 +38,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private val main = Handler(Looper.getMainLooper())
     private val resourceSettings by lazy { AgentResourceSettings(applicationContext) }
     private val chatSessions by lazy { ChatSessionManager(applicationContext) }
+    private val chatSessionCoordinator by lazy { ChatSessionCoordinator(chatSessions) }
     private val navigationButtons = mutableMapOf<Int, Button>()
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
@@ -1245,16 +1246,17 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         worker.execute {
             var listener: Closeable? = null
             try {
-                val opened = chatSessions.openLatestOrCreate(client, workspacePath)
+                val active = chatSessionCoordinator.connectOrRestore(client, workspacePath) { params ->
+                    handleSessionUpdate(params, generation)
+                }
+                val opened = active.conversation
                 val created = opened.session
                 check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
                     "DSH Runtime restarted while the ACP session was being connected"
                 }
                 val restoredMessages = opened.messages
                 val settings = opened.modelSettings
-                listener = chatSessions.listen(client, created.id) { params ->
-                    handleSessionUpdate(params, generation)
-                }
+                listener = active.updates
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) {
                         listener?.close()
@@ -1402,15 +1404,16 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         oldSubscription?.close()
                         // Keep the previous ACP session open; local history can resume it later.
                         val workspacePath = RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath
-                        val opened = chatSessions.create(client, workspacePath)
+                        val active = chatSessionCoordinator.create(client, workspacePath) { params ->
+                            handleSessionUpdate(params, generation)
+                        }
+                        val opened = active.conversation
                         val created = opened.session
                         check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
                             "DSH Runtime restarted while the new ACP session was being created"
                         }
                         val settings = opened.modelSettings
-                        val listener = chatSessions.listen(client, created.id) { params ->
-                            handleSessionUpdate(params, generation)
-                        }
+                        val listener = active.updates
                         main.post {
                             if (generation != conversationGeneration || isFinishing || isDestroyed) {
                                 listener.close()
@@ -1635,13 +1638,14 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         worker.execute {
             var listener: Closeable? = null
             try {
-                val opened = chatSessions.open(client, target)
+                val active = chatSessionCoordinator.resume(client, target) { params ->
+                    handleSessionUpdate(params, generation)
+                }
+                val opened = active.conversation
                 val resumed = opened.session
                 val settings = opened.modelSettings
                 val history = opened.messages
-                listener = chatSessions.listen(client, resumed.id) { params ->
-                    handleSessionUpdate(params, generation)
-                }
+                listener = active.updates
                 oldSubscription?.close()
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) {
