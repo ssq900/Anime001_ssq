@@ -39,12 +39,16 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     @Volatile private var connectingClient: AcpStdioClient? = null
     private var updateSubscription: Closeable? = null
     private var assistantMessage: TextView? = null
+    private val conversation = mutableListOf<ChatMessage>()
+    private var assistantMessageIndex = -1
     private var approvalCount = 0
     private var modelSettings: List<ModelSetting> = emptyList()
     private var modelButton: Button? = null
     private var activeTab = TAB_CHAT
     private val permissionHandlerToken = Any()
     @Volatile private var activeTaskScheduler: AcpAgentScheduler? = null
+
+    private data class ChatMessage(val author: String, var body: String, val user: Boolean)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -178,12 +182,19 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         scroll.addView(messages)
         content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        if (messages.childCount == 0) {
+        if (conversation.isEmpty()) {
             if (session == null) {
                 addMessage("DSH", "你好，我是 DSH Agent。连接本机运行时后，可以在这里对话、分析代码并执行经过授权的工作流。", false)
             } else {
                 addMessage("DSH", "你好！今天想完成什么？描述目标，我会协助你逐步处理。", false)
             }
+        } else {
+            conversation.forEachIndexed { index, message ->
+                val bubble = createMessageView(message)
+                messages.addView(bubble, messageLayoutParams())
+                if (index == assistantMessageIndex) assistantMessage = bubble
+            }
+            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
 
         val composerCard = LinearLayout(this).apply {
@@ -1301,16 +1312,23 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         composer.setText("")
         addMessage("你", text, true)
         assistantMessage = addMessage("DSH", "正在思考…", false)
+        assistantMessageIndex = conversation.lastIndex
         worker.execute {
             try {
                 val result = client.prompt(current.id, text)
                 main.post {
                     status.text = "本机 Agent · ${result.optString("stopReason", "已完成")}"
-                    if (assistantMessage?.text?.toString() == "DSH\n正在思考…") assistantMessage?.text = "DSH\n（Agent 未返回文本消息）"
+                    if (assistantMessageIndex in conversation.indices && conversation[assistantMessageIndex].body == "正在思考…") {
+                        conversation[assistantMessageIndex].body = "（Agent 未返回文本消息）"
+                        assistantMessage?.text = "DSH\n（Agent 未返回文本消息）"
+                    }
                 }
             } catch (failure: Exception) {
                 main.post {
-                    assistantMessage?.text = "请求失败：${failure.message ?: "未知错误"}"
+                    if (assistantMessageIndex in conversation.indices) {
+                        conversation[assistantMessageIndex].body = "请求失败：${failure.message ?: "未知错误"}"
+                        assistantMessage?.text = "DSH\n${conversation[assistantMessageIndex].body}"
+                    }
                     status.text = "会话请求失败"
                 }
             }
@@ -1325,10 +1343,17 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 if (block.optString("type") != "text") return
                 val text = block.optString("text")
                 main.post {
-                    if (assistantMessage == null) assistantMessage = addMessage("DSH", "", false)
-                    if (assistantMessage?.text?.toString() == "DSH\n正在思考…") assistantMessage?.text = "DSH\n"
-                    assistantMessage?.append(text)
-                    scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+                    if (assistantMessageIndex !in conversation.indices) {
+                        addMessage("DSH", "", false)
+                        assistantMessageIndex = conversation.lastIndex
+                        assistantMessage = if (activeTab == TAB_CHAT) createMessageView(conversation.last()) else null
+                        if (assistantMessage != null) messages.addView(assistantMessage, messageLayoutParams())
+                    }
+                    val message = conversation[assistantMessageIndex]
+                    if (message.body == "正在思考…") message.body = ""
+                    message.body += text
+                    assistantMessage?.text = "${message.author}\n${message.body}"
+                    if (activeTab == TAB_CHAT) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
                 }
             }
             "tool_call" -> {
@@ -1376,18 +1401,26 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     private fun addMessage(author: String, body: String, user: Boolean): TextView {
-        val bubble = TextView(this).apply {
-            text = "$author\n$body"
-            textSize = 13f
-            setTextColor(COLOR_TEXT)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = rounded(if (user) 0xff263b55.toInt() else COLOR_PANEL, 14)
+        val message = ChatMessage(author, body, user)
+        conversation += message
+        val bubble = createMessageView(message)
+        if (activeTab == TAB_CHAT && ::messages.isInitialized) {
+            messages.addView(bubble, messageLayoutParams())
+            if (::scroll.isInitialized) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
-        messages.addView(bubble, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(8)
-        })
-        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         return bubble
+    }
+
+    private fun createMessageView(message: ChatMessage) = TextView(this).apply {
+        text = "${message.author}\n${message.body}"
+        textSize = 13f
+        setTextColor(COLOR_TEXT)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        background = rounded(if (message.user) 0xff263b55.toInt() else COLOR_PANEL, 14)
+    }
+
+    private fun messageLayoutParams() = LinearLayout.LayoutParams(-1, -2).apply {
+        bottomMargin = dp(8)
     }
 
     private fun rounded(color: Int, radiusDp: Int) =
