@@ -1542,23 +1542,51 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         val selected = history[index]
                         AlertDialog.Builder(this)
                             .setTitle(selected.title.ifBlank { "新对话" })
-                            .setItems(arrayOf("继续此对话", "删除此会话")) { _, action ->
-                                if (action == 0) {
-                                    resumeConversation(selected)
-                                } else {
-                                    AlertDialog.Builder(this)
-                                        .setTitle("删除历史会话？")
-                                        .setMessage("将删除本机保存的聊天记录。此操作不会删除 ACP 服务端的会话。")
-                                        .setNegativeButton("取消", null)
-                                        .setPositiveButton("删除") { _, _ ->
-                                            worker.execute {
-                                                runCatching { chatSessions.delete(selected.sessionId) }
-                                                main.post {
-                                                    if (!isFinishing && !isDestroyed) showConversationHistory()
+                            .setItems(arrayOf("继续此对话", "重命名", "删除此会话")) { _, action ->
+                                when (action) {
+                                    0 -> resumeConversation(selected)
+                                    1 -> {
+                                        val titleInput = EditText(this).apply {
+                                            setText(selected.title)
+                                            hint = "输入会话标题"
+                                            filters = arrayOf(android.text.InputFilter.LengthFilter(80))
+                                        }
+                                        AlertDialog.Builder(this)
+                                            .setTitle("重命名会话")
+                                            .setView(titleInput)
+                                            .setNegativeButton("取消", null)
+                                            .setPositiveButton("保存") { _, _ ->
+                                                val title = titleInput.text.toString().trim()
+                                                if (title.isNotEmpty()) {
+                                                    worker.execute {
+                                                        runCatching { chatSessions.rename(selected.sessionId, title) }
+                                                        main.post {
+                                                            if (!isFinishing && !isDestroyed) showConversationHistory()
+                                                        }
+                                                    }
                                                 }
                                             }
+                                            .show()
+                                    }
+                                    2 -> {
+                                        if (selected.sessionId == activeChatSessionId) {
+                                            showMessage("无法删除", "当前正在使用的会话不能从历史记录中删除。请先切换到其他会话。")
+                                        } else {
+                                            AlertDialog.Builder(this)
+                                                .setTitle("删除历史会话？")
+                                                .setMessage("将删除本机保存的聊天记录。此操作不会删除 ACP 服务端的会话。")
+                                                .setNegativeButton("取消", null)
+                                                .setPositiveButton("删除") { _, _ ->
+                                                    worker.execute {
+                                                        runCatching { chatSessions.delete(selected.sessionId) }
+                                                        main.post {
+                                                            if (!isFinishing && !isDestroyed) showConversationHistory()
+                                                        }
+                                                    }
+                                                }
+                                                .show()
                                         }
-                                        .show()
+                                    }
                                 }
                             }
                             .setNegativeButton("返回", null)
