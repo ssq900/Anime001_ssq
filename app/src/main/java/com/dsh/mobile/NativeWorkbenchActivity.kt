@@ -1420,7 +1420,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         private const val TAB_FILES = 3
         private const val TAB_GIT = 4
         private const val TAB_APPROVALS = 5
-        private const val TAB_SETTINGS = 6\n        private const val TAB_TOOLS = 7
+        private const val TAB_SETTINGS = 6
+        private const val TAB_TOOLS = 7
         private const val COLOR_BG = 0xff0b1020.toInt()
         private const val COLOR_PANEL = 0xff151e30.toInt()
         private const val COLOR_TEXT = 0xfff3f6ff.toInt()
