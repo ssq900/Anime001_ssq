@@ -69,7 +69,7 @@ class AcpStdioClient(
             .put("clientInfo", JSONObject().put("name", clientName).put("version", clientVersion))
             .put("clientCapabilities", JSONObject()))
 
-    overridefun createSession(absoluteWorkspace: String, timeout: Long): Session {
+    override fun createSession(absoluteWorkspace: String, timeout: Long): Session {
         require(absoluteWorkspace.startsWith("/")) { "ACP workspace must be an absolute path" }
         val result = request("session/new", JSONObject()
             .put("cwd", absoluteWorkspace)
@@ -79,7 +79,7 @@ class AcpStdioClient(
         return Session(sessionId, result.optJSONArray("configOptions") ?: JSONArray())
     }
 
-    overridefun resumeSession(
+    override fun resumeSession(
         sessionId: String,
         absoluteWorkspace: String,
         timeout: Long = DEFAULT_REQUEST_TIMEOUT_SECONDS
@@ -106,7 +106,7 @@ class AcpStdioClient(
         return request("session/list", params, timeout)
     }
 
-    overridefun prompt(
+    override fun prompt(
         sessionId: String,
         text: String,
         timeout: Long
@@ -118,12 +118,12 @@ class AcpStdioClient(
             .put("prompt", content), timeout)
     }
 
-    overridefun cancel(sessionId: String) {
+    override fun cancel(sessionId: String) {
         require(sessionId.isNotBlank())
         notify("session/cancel", JSONObject().put("sessionId", sessionId))
     }
 
-    overridefun setConfigOption(sessionId: String, configId: String, value: String): JSONObject {
+    override fun setConfigOption(sessionId: String, configId: String, value: String): JSONObject {
         require(sessionId.isNotBlank() && configId.isNotBlank())
         require(value.isNotEmpty() || configId == "reasoning_effort") {
             "Only reasoning_effort may use the empty provider-default value"
@@ -134,7 +134,7 @@ class AcpStdioClient(
             .put("value", value))
     }
 
-    overridefun closeSession(sessionId: String): JSONObject {
+    override fun closeSession(sessionId: String): JSONObject {
         require(sessionId.isNotBlank())
         return request("session/close", JSONObject().put("sessionId", sessionId))
     }
@@ -213,7 +213,7 @@ class AcpStdioClient(
         }
     }
 
-    overridefun addSessionUpdateListener(listener: (JSONObject) -> Unit): Closeable {
+    override fun addSessionUpdateListener(listener: (JSONObject) -> Unit): Closeable {
         sessionUpdateListeners.add(listener)
         return Closeable { sessionUpdateListeners.remove(listener) }
     }
