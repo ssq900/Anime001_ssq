@@ -171,6 +171,22 @@ class ChatSessionStore(context: Context) : SQLiteOpenHelper(
     }
 
     @Synchronized
+    fun renameSession(sessionId: String, title: String) {
+        require(sessionId.isNotBlank())
+        val normalized = title.trim().take(MAX_TITLE_CHARS)
+        require(normalized.isNotBlank()) { "Chat title cannot be empty" }
+        writableDatabase.update(
+            SESSIONS,
+            ContentValues().apply {
+                put("title", normalized)
+                put("updated_at", System.currentTimeMillis())
+            },
+            "session_id = ?",
+            arrayOf(sessionId)
+        )
+    }
+
+    @Synchronized
     fun deleteSession(sessionId: String) {
         writableDatabase.delete(MESSAGES, "session_id = ?", arrayOf(sessionId))
         writableDatabase.delete(SESSIONS, "session_id = ?", arrayOf(sessionId))
