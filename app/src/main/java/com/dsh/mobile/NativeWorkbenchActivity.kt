@@ -1199,6 +1199,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 updateSubscription?.close()
                 updateSubscription = null
                 session = null
+                activeChatSessionId = null
                 connectingClient = null
                 modelSettings = emptyList()
                 status.text = "DSH Runtime 进程已退出，正在由服务尝试恢复…"
@@ -1358,6 +1359,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         val workspace = RuntimeServiceRegistry.activeWorkspace
         if (client == null || workspace == null) {
             conversationGeneration++
+            activeChatSessionId = null
             conversation.clear()
             assistantMessage = null
             assistantMessageIndex = -1
@@ -1558,6 +1560,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         val oldSubscription = updateSubscription
         updateSubscription = null
         session = null
+        activeChatSessionId = null
         connectingClient = client
         status.text = "正在恢复历史会话…"
         worker.execute {
