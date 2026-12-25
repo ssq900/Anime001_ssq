@@ -64,4 +64,24 @@ class ChatViewModelTest {
         assertEquals(-1, viewModel.uiState.value.assistantMessageIndex)
         assertEquals("/workspace", viewModel.uiState.value.workspacePath)
     }
+    @Test
+    fun sessionIdentityAndWorkspaceAreUpdatedAsOneStateSnapshot() {
+        val viewModel = ChatViewModel()
+        viewModel.setSession("session-1", "/workspace-a")
+
+        val connected = viewModel.uiState.value
+        assertEquals("session-1", connected.activeSessionId)
+        assertEquals("/workspace-a", connected.workspacePath)
+
+        viewModel.setSession("session-2", "/workspace-b")
+        val switched = viewModel.uiState.value
+        assertEquals("session-2", switched.activeSessionId)
+        assertEquals("/workspace-b", switched.workspacePath)
+
+        viewModel.setSession(null, "/workspace-b")
+        val disconnected = viewModel.uiState.value
+        assertEquals(null, disconnected.activeSessionId)
+        assertEquals("/workspace-b", disconnected.workspacePath)
+    }
+
 }
