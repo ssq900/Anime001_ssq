@@ -12,7 +12,6 @@ import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -29,7 +28,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private val agentWorker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val resourceSettings by lazy { AgentResourceSettings(applicationContext) }
-    private val tabButtons = mutableListOf<Button>()
+    private val navigationButtons = mutableMapOf<Int, Button>()
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
     private lateinit var messages: LinearLayout
@@ -108,22 +107,21 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             setPadding(dp(8), dp(7), dp(8), dp(7))
             background = rounded(COLOR_PANEL, 18)
         }
-        listOf("聊天", "任务", "工作区", "设置").forEachIndexed { index, label ->
-            val target = when (index) {
-                0 -> TAB_CHAT
-                1 -> TAB_TASKS
-                2 -> TAB_TOOLS
-                else -> TAB_SETTINGS
-            }
-            navigation.addView(Button(this).apply {
+        navigationButtons.clear()
+        listOf("聊天" to TAB_CHAT, "任务" to TAB_TASKS, "工作区" to TAB_TOOLS, "设置" to TAB_SETTINGS).forEach { (label, target) ->
+            val button = Button(this).apply {
                 text = label
                 textSize = 12f
                 isAllCaps = false
                 setTextColor(COLOR_TEXT)
-                background = rounded(if (target == activeTab || (target == TAB_TOOLS && activeTab in TAB_TERMINAL..TAB_APPROVALS)) COLOR_ACCENT else Color.TRANSPARENT, 12)
                 minHeight = dp(42)
                 setOnClickListener { showTab(target) }
-            }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+            }
+            navigationButtons[target] = button
+            navigation.addView(button, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                marginStart = dp(3)
+                marginEnd = dp(3)
+            })
         }
         root.addView(navigation, LinearLayout.LayoutParams(-1, -2).apply {
             setMargins(dp(12), dp(4), dp(12), dp(8))
@@ -134,6 +132,10 @@ class NativeWorkbenchActivity : AppCompatActivity() {
 
     private fun showTab(tab: Int) {
         activeTab = tab
+        val selectedNavigation = if (tab in TAB_TERMINAL..TAB_APPROVALS) TAB_TOOLS else tab
+        navigationButtons.forEach { (target, button) ->
+            button.background = rounded(if (target == selectedNavigation) COLOR_ACCENT else Color.TRANSPARENT, 12)
+        }
         content.removeAllViews()
         when (tab) {
             TAB_CHAT -> buildChat()
