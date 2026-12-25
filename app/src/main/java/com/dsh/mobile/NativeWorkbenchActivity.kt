@@ -69,7 +69,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 chatViewModel.uiState.collect { state ->
-                    chatViewModel.setStatus(state.statusText)
+                    status.text = state.statusText
                 }
             }
         }
@@ -548,7 +548,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     }
 
     private fun resumeAgentTask(taskId: String) {
-        if (activeTaskScheduler != null) { chatViewModel.setStatus("已有 Agent 任务正在运行"; return })
+        if (activeTaskScheduler != null) { chatViewModel.setStatus("已有 Agent 任务正在运行"); return }
         val client = RuntimeServiceRegistry.activeClient
         val workspace = RuntimeServiceRegistry.activeWorkspace
         if (client == null || workspace == null) {
@@ -1043,7 +1043,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     appVersion = BuildConfig.VERSION_NAME,
                     installedSequence = installer.installedSequence(),
                     onProgress = { asset, done, total ->
-                        main.post { if (!isFinishing && !isDestroyed) chatViewModel.setStatus("下载 $asset · $done / $total 字节" })
+                        main.post { if (!isFinishing && !isDestroyed) chatViewModel.setStatus("下载 $asset · $done / $total 字节") }
                     }
                 )
                 val installed = installer.install(downloaded) { layer, entries, total, bytes ->
@@ -1152,7 +1152,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 val value = input.text.toString().toIntOrNull()
                 if (value == null || value !in minimum..maximum) showMessage("数值无效", "请输入 $minimum–$maximum 之间的整数。")
                 else runCatching { onSave(value) }.onSuccess {
-                    chatViewModel.setStatus("资源限制已保存"; showTab(TAB_SETTINGS))
+                    chatViewModel.setStatus("资源限制已保存"); showTab(TAB_SETTINGS)
                 }.onFailure { showMessage("保存失败", it.message ?: "无法保存设置") }
             }.show()
     }
