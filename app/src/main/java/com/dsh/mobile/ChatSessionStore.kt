@@ -76,13 +76,27 @@ class ChatSessionStore(context: Context) : SQLiteOpenHelper(
             )
             val sessionUpdate = ContentValues().apply {
                 put("updated_at", System.currentTimeMillis())
-                if (user) put("title", body.trim().take(MAX_TITLE_CHARS).ifBlank { DEFAULT_TITLE })
             }
             db.update(SESSIONS, sessionUpdate, "session_id = ?", arrayOf(sessionId))
+            if (user) {
+                val title = body.trim().take(MAX_TITLE_CHARS).ifBlank { DEFAULT_TITLE }
+                db.execSQL(
+                    "UPDATE $SESSIONS SET title = CASE WHEN title = ? THEN ? ELSE title END WHERE session_id = ?",
+                    arrayOf(DEFAULT_TITLE, title, sessionId)
+                )
+            }
             db.execSQL(
                 "DELETE FROM $SESSIONS WHERE session_id NOT IN " +
                     "(SELECT session_id FROM $SESSIONS ORDER BY updated_at DESC LIMIT ?)",
                 arrayOf(MAX_SESSIONS)
+            )
+            db.execSQL(
+                "DELETE FROM $MESSAGES WHERE message_id NOT IN " +
+                    "(SELECT message_id FROM $MESSAGES ORDER BY message_id DESC LIMIT ?)",
+                arrayOf(MAX_TOTAL_MESSAGES)
+            )
+            db.execSQL(
+                "DELETE FROM $MESSAGES WHERE session_id NOT IN (SELECT session_id FROM $SESSIONS)"
             )
             db.setTransactionSuccessful()
         } finally {
@@ -174,7 +188,8 @@ class ChatSessionStore(context: Context) : SQLiteOpenHelper(
                 "message_id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, " +
                 "sequence INTEGER NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, " +
                 "is_user INTEGER NOT NULL, created_at INTEGER NOT NULL, " +
-                "UNIQUE(session_id, sequence))"
+                "UNIQUE(session_id, sequence), " +
+                "FOREIGN KEY(session_id) REFERENCES $SESSIONS(session_id) ON DELETE CASCADE)"
         )
         db.execSQL("CREATE INDEX chat_messages_session_sequence ON $MESSAGES(session_id, sequence)")
     }
@@ -193,6 +208,7 @@ class ChatSessionStore(context: Context) : SQLiteOpenHelper(
         private const val MAX_AUTHOR_CHARS = 32
         private const val MAX_MESSAGE_CHARS = 16_000
         private const val MAX_MESSAGES_PER_SESSION = 300
+        private const val MAX_TOTAL_MESSAGES = 2_000
         private const val MAX_SESSIONS = 50
     }
 }
