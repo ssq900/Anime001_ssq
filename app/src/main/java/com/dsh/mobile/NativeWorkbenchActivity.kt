@@ -1371,7 +1371,8 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                             if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
                             connectingClient = null
                             addMessage("系统", "新建会话失败：${failure.message ?: "未知错误"}", false)
-                            status.text = "新会话创建失败"
+                            status.text = "新会话创建失败，正在尝试重新连接…"
+                            connectIfAvailable()
                         }
                     }
                 }
@@ -1439,11 +1440,17 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             }
             "tool_call" -> {
                 val title = update.optString("title", "工具调用")
-                main.post { addMessage("工具", "正在执行：$title", false) }
+                main.post {
+                    if (generation != conversationGeneration) return@post
+                    addMessage("工具", "正在执行：$title", false)
+                }
             }
             "tool_call_update" -> {
                 val state = update.optString("status", "updated")
-                main.post { status.text = "工具状态：$state" }
+                main.post {
+                    if (generation != conversationGeneration) return@post
+                    status.text = "工具状态：$state"
+                }
             }
             else -> Unit
         }
