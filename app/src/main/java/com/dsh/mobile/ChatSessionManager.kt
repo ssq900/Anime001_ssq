@@ -35,7 +35,7 @@ class ChatSessionManager(context: Context) : Closeable {
 
     private val store = ChatSessionStore(context.applicationContext)
 
-    fun create(client: AcpStdioClient, workspacePath: String): Conversation {
+    fun create(client: AcpGateway, workspacePath: String): Conversation {
         requireWorkspace(workspacePath)
         val session = client.createSession(workspacePath)
         return try {
@@ -54,7 +54,7 @@ class ChatSessionManager(context: Context) : Closeable {
         }
     }
 
-    fun openLatestOrCreate(client: AcpStdioClient, workspacePath: String): Conversation {
+    fun openLatestOrCreate(client: AcpGateway, workspacePath: String): Conversation {
         requireWorkspace(workspacePath)
         val latest = store.recentSessions(workspacePath, 1).firstOrNull()
         if (latest != null) {
@@ -71,7 +71,7 @@ class ChatSessionManager(context: Context) : Closeable {
         return create(client, workspacePath)
     }
 
-    fun open(client: AcpStdioClient, target: HistoryItem): Conversation {
+    fun open(client: AcpGateway, target: HistoryItem): Conversation {
         requireWorkspace(target.workspacePath)
         val session = client.resumeSession(target.sessionId, target.workspacePath)
         return Conversation(
@@ -111,7 +111,7 @@ class ChatSessionManager(context: Context) : Closeable {
     }
 
     fun listen(
-        client: AcpStdioClient,
+        client: AcpGateway,
         sessionId: String,
         listener: (org.json.JSONObject) -> Unit
     ): Closeable {
