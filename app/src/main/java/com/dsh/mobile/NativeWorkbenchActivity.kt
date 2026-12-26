@@ -868,27 +868,11 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             setOnClickListener { runGit("工作区 Diff") { git.diff() } }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
         buttons.addView(Button(this).apply {
-            text = "暂存全部"; isAllCaps = false
-            setOnClickListener {
-                confirmLocalAction("暂存所有变更", "执行 git add -A，将工作区全部变更加入暂存区。") {
-                    runGit("暂存结果") { git.stageAll(approved = true) }
-                }
-            }
-        }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        buttons.addView(Button(this).apply {
             text = "暂存 Diff"; isAllCaps = false
             setOnClickListener { runGit("已暂存 Diff") { git.stagedDiff() } }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
         panel.addView(buttons)
         val historyButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        historyButtons.addView(Button(this).apply {
-            text = "取消暂存"; isAllCaps = false
-            setOnClickListener {
-                confirmLocalAction("取消全部暂存", "执行 git reset HEAD -- .，只取消暂存，不删除工作区文件。") {
-                    runGit("取消暂存结果") { git.unstageAll(approved = true) }
-                }
-            }
-        }, LinearLayout.LayoutParams(0, dp(44), 1f))
         historyButtons.addView(Button(this).apply {
             text = "分支与提交"; isAllCaps = false
             setOnClickListener {
@@ -904,24 +888,6 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
         panel.addView(historyButtons)
-        panel.addView(Button(this).apply {
-            text = "提交暂存变更"
-            isAllCaps = false
-            setOnClickListener {
-                val message = EditText(this@NativeWorkbenchActivity).apply { hint = "提交说明" }
-                AlertDialog.Builder(this@NativeWorkbenchActivity)
-                    .setTitle("Git Commit")
-                    .setView(message)
-                    .setPositiveButton("继续") { _, _ ->
-                        val commitMessage = message.text.toString().trim()
-                        confirmLocalAction("确认创建提交", "将在当前仓库执行 git commit：\n" + commitMessage) {
-                            runGit("Commit 结果") { git.commit(commitMessage, approved = true) }
-                        }
-                    }
-                    .setNegativeButton("取消", null)
-                    .show()
-            }
-        }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
         content.addView(panel, LinearLayout.LayoutParams(-1, -1))
     }
 
