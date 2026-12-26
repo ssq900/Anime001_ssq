@@ -1262,7 +1262,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) {
                         runCatching { listener?.close() }
-                        if (!opened.resumed) worker.execute { runCatching { client.closeSession(created.id) } }
+                        if (!opened.resumed) closeSessionAsync(client, created.id)
                         return@post
                     }
                     session = created
@@ -1426,7 +1426,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         main.post {
                             if (generation != conversationGeneration || isFinishing || isDestroyed) {
                                 runCatching { createdListener.close() }
-                                worker.execute { runCatching { client.closeSession(created.id) } }
+                                closeSessionAsync(client, created.id)
                                 return@post
                             }
                             session = created
@@ -1685,7 +1685,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 runCatching { listener?.close() }
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
-                    oldSubscription?.close()
+                    runCatching { oldSubscription?.close() }
                     connectingClient = null
                     chatViewModel.setStatus("历史会话恢复失败")
                     showMessage("无法恢复会话", failure.message ?: "ACP 服务无法恢复该会话。")
@@ -1693,6 +1693,12 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun closeSessionAsync(client: AcpGateway, sessionId: String) {
+        val closeTask = Runnable { runCatching { client.closeSession(sessionId) } }
+        runCatching { worker.execute(closeTask) }
+            .onFailure { closeTask.run() }
     }
 
     private fun requestPermission(params: org.json.JSONObject): String {
