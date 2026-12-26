@@ -6,7 +6,7 @@ import java.io.Closeable
  * Narrow application boundary used by the coordinator. Keeping it independent from the
  * Android-backed manager lets lifecycle/ownership behavior be tested without SQLite.
  */
-internal interface ChatSessionOperations {
+interface ChatSessionOperations {
     fun create(client: AcpGateway, workspacePath: String): ChatSessionManager.Conversation
     fun openLatestOrCreate(client: AcpGateway, workspacePath: String): ChatSessionManager.Conversation
     fun open(client: AcpGateway, target: ChatSessionManager.HistoryItem): ChatSessionManager.Conversation
