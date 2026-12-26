@@ -1251,12 +1251,12 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 }
                 val opened = active.conversation
                 val created = opened.session
+                listener = active.updates
                 check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
                     "DSH Runtime restarted while the ACP session was being connected"
                 }
                 val restoredMessages = opened.messages
                 val settings = opened.modelSettings
-                listener = active.updates
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) {
                         listener?.close()
@@ -1400,6 +1400,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 addMessage("DSH", "正在创建新会话…", false)
                 chatViewModel.setStatus("正在创建独立的 DSH 会话…")
                 worker.execute {
+                    var listener: Closeable? = null
                     try {
                         oldSubscription?.close()
                         // Keep the previous ACP session open; local history can resume it later.
@@ -1409,21 +1410,22 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         }
                         val opened = active.conversation
                         val created = opened.session
+                        listener = active.updates
                         check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
                             "DSH Runtime restarted while the new ACP session was being created"
                         }
                         val settings = opened.modelSettings
-                        val listener = active.updates
+                        val createdListener = listener ?: error("ACP update subscription was not created")
                         main.post {
                             if (generation != conversationGeneration || isFinishing || isDestroyed) {
-                                listener.close()
+                                createdListener.close()
                                 worker.execute { runCatching { client.closeSession(created.id) } }
                                 return@post
                             }
                             session = created
                             chatViewModel.setSession(created.id, workspacePath)
                             modelSettings = settings
-                            updateSubscription = listener
+                            updateSubscription = createdListener
                             connectingClient = null
                             messages.removeAllViews()
                             addMessage("DSH", "新会话已就绪。你可以开始新的对话。", false)
@@ -1432,6 +1434,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                             refreshModelButton()
                         }
                     } catch (failure: Exception) {
+                        listener?.close()
                         main.post {
                             if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
                             connectingClient = null
@@ -1643,9 +1646,9 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 }
                 val opened = active.conversation
                 val resumed = opened.session
+                listener = active.updates
                 val settings = opened.modelSettings
                 val history = opened.messages
-                listener = active.updates
                 oldSubscription?.close()
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) {
