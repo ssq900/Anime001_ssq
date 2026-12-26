@@ -53,7 +53,7 @@
   - No session, Runtime, or persistence logic is introduced into the renderer.
 
 ### P1-03 — Make session acquisition and subscription cleanup atomic
-- Status: coordinator introduced; cleanup fix committed; CI pending at time of audit.
+- Status: implemented; Standard and Tailscale CI passed at ca69dcb. Real-device validation pending.
 - Files: `ChatSessionCoordinator.kt`, `ChatSessionManager.kt`, `NativeWorkbenchActivity.kt`.
 - Current interface: coordinator exposes connect/restore, create, and resume operations returning a conversation plus its update subscription.
 - Remaining work:
@@ -66,8 +66,8 @@
   - Existing history persistence and session semantics remain unchanged.
 
 ### P1-04 — Extract Runtime connection orchestration from Activity
-- Status: not started.
-- Files: `NativeWorkbenchActivity.kt`, `RuntimeServiceRegistry.kt`, `RuntimeLifecycleSupervisor.kt`, new `WorkbenchConnectionCoordinator.kt`.
+- Status: in progress. `WorkbenchGeneration` now owns atomic generation tracking; connection state transitions and lifecycle orchestration remain in Activity. Tests added; current commit CI pending.
+- Files: `NativeWorkbenchActivity.kt`, `WorkbenchGeneration.kt`, `WorkbenchGenerationTest.kt`, `RuntimeServiceRegistry.kt`, `RuntimeLifecycleSupervisor.kt`; future `WorkbenchConnectionCoordinator.kt`.
 - Target responsibility:
   - Observe Runtime client availability/lifecycle.
   - Coordinate connect, disconnect, reconnect, and generation changes.
@@ -186,4 +186,4 @@ For every task:
 
 ## Immediate next task
 
-Complete P1-03 with focused tests for subscription ownership/cleanup, then start P1-04 by extracting Runtime connection state transitions. Do not start UI builder extraction until connection state ownership is testable.
+Verify the P1-04 generation gate CI, then extract typed connection state transitions incrementally. Do not start UI builder extraction until connection state ownership is testable.
