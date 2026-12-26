@@ -1214,7 +1214,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             if (isFinishing || isDestroyed) return@post
             val current = RuntimeServiceRegistry.activeClient
             if (current == null) {
-                updateSubscription?.close()
+                runCatching { updateSubscription?.close() }
                 updateSubscription = null
                 session = null
                 chatViewModel.setSession(null, activeWorkspacePath)
@@ -1261,7 +1261,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 val settings = opened.modelSettings
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) {
-                        listener?.close()
+                        runCatching { listener?.close() }
                         if (!opened.resumed) worker.execute { runCatching { client.closeSession(created.id) } }
                         return@post
                     }
@@ -1408,7 +1408,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     var listener: Closeable? = null
                     var acquiredConversation: ChatSessionManager.Conversation? = null
                     try {
-                        oldSubscription?.close()
+                        runCatching { oldSubscription?.close() }
                         // Keep the previous ACP session open; local history can resume it later.
                         val workspacePath = RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath
                         val active = chatSessionCoordinator.create(client, workspacePath) { params ->
@@ -1425,7 +1425,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         val createdListener = listener ?: error("ACP update subscription was not created")
                         main.post {
                             if (generation != conversationGeneration || isFinishing || isDestroyed) {
-                                createdListener.close()
+                                runCatching { createdListener.close() }
                                 worker.execute { runCatching { client.closeSession(created.id) } }
                                 return@post
                             }
@@ -1659,12 +1659,11 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 listener = active.updates
                 val settings = opened.modelSettings
                 val history = opened.messages
-                oldSubscription?.close()
+                runCatching { oldSubscription?.close() }
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) {
-                        listener?.close()
+                        runCatching { listener?.close() }
                         return@post
-                    }
                     session = resumed
                     chatViewModel.setSession(resumed.id, target.workspacePath)
                     updateSubscription = listener
@@ -1683,7 +1682,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     connectingClient = null
                 }
             } catch (failure: Exception) {
-                listener?.close()
+                runCatching { listener?.close() }
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
                     oldSubscription?.close()
@@ -1790,7 +1789,10 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             main.removeCallbacks(pending)
             pending.run()
         }
-        updateSubscription?.close()
+        // Invalidate any in-flight acquisition before releasing Activity-owned resources.
+        conversationGeneration++
+        runCatching { updateSubscription?.close() }
+        updateSubscription = null
         RuntimeServiceRegistry.clearClientLifecycleListener(permissionHandlerToken)
         RuntimeServiceRegistry.clearPermissionRequestHandler(permissionHandlerToken)
         RuntimeServiceRegistry.activeClient?.setPermissionRequestHandler { "reject-once" }
