@@ -69,16 +69,15 @@ class ChatSessionCoordinatorTest {
     }
 
     @Test
-    fun listenerIsClosedIfActiveSessionConstructionFailsAfterRegistration() {
+    fun returnedSubscriptionRemainsCallerOwnedUntilCallerClosesIt() {
         // The coordinator's ownership contract is intentionally narrow: subscription
         // registration is the final fallible acquisition step before returning the owner.
         val sessions = FakeSessions(conversation(resumed = false))
         val gateway = FakeGateway()
         val active = ChatSessionCoordinator(sessions).connectOrRestore(gateway, "/workspace") {}
 
+        assertEquals(0, sessions.subscriptionCloseCount)
         active.updates.close()
-        active.updates.close()
-
         assertEquals(1, sessions.subscriptionCloseCount)
     }
 
