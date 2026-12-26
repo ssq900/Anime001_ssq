@@ -1,31 +1,13 @@
 package com.dsh.mobile
 
-/** Git operations use the signed runtime's allowlisted git executable, never a shell. */
+/** Git operations are intentionally read-only until repository execution hooks are isolated. */
 class WorkspaceGitService(private val commands: WorkspaceCommandRunner) {
     fun status(): WorkspaceCommandResult = commands.execute("git status --short --branch")
 
-    fun diff(): WorkspaceCommandResult = commands.execute("git diff --no-ext-diff --")
+    fun diff(): WorkspaceCommandResult = commands.execute("git diff --no-ext-diff --no-textconv --")
 
-    fun stagedDiff(): WorkspaceCommandResult = commands.execute("git diff --cached --no-ext-diff --")
-
-    fun stageAll(approved: Boolean): WorkspaceCommandResult {
-        require(approved) { "Staging changes requires explicit approval" }
-        return commands.execute("git add -A")
-    }
-
-    fun unstageAll(approved: Boolean): WorkspaceCommandResult {
-        require(approved) { "Unstaging changes requires explicit approval" }
-        return commands.execute("git reset HEAD -- .")
-    }
-
-    fun commit(message: String, approved: Boolean): WorkspaceCommandResult {
-        require(approved) { "Creating a commit requires explicit approval" }
-        require(message.isNotBlank() && message.length <= 256 && !message.contains('\n') && !message.contains('\r')) {
-            "Commit message must be a single line of at most 256 characters"
-        }
-        val quoted = "\"" + message.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-        return commands.execute("git commit -m $quoted")
-    }
+    fun stagedDiff(): WorkspaceCommandResult =
+        commands.execute("git diff --cached --no-ext-diff --no-textconv --")
 
     fun currentBranch(): WorkspaceCommandResult = commands.execute("git branch --show-current")
 
