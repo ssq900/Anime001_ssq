@@ -40,6 +40,7 @@ class WorkspaceCommandExecutor(
         val tokens = tokenize(commandLine)
         require(tokens.isNotEmpty()) { "Enter a command" }
         val commandName = tokens.first()
+        if (commandName == "git") WorkspaceGitReadOnlyPolicy.requireAllowed(tokens)
         require(commandName.matches(Regex("^[A-Za-z0-9._+-]{1,64}$"))) { "Invalid executable name" }
         require(commandName !in BLOCKED_SHELLS) { "Shell interpreters are disabled; run an allowlisted program directly" }
         val candidates = manifest.executablePaths.filter { it.substringAfterLast('/') == commandName }
@@ -47,9 +48,10 @@ class WorkspaceCommandExecutor(
         val executable = LocalRuntimeProcessHost.validateExecutable(
             runtimeRoot, manifest, candidates.single(), tokens.drop(1)
         )
-        val args = ArrayList<String>(tokens.size).apply {
-            add(executable.absolutePath)
-            addAll(tokens.drop(1))
+        val args = if (commandName == "git") {
+            WorkspaceGitReadOnlyPolicy.buildArguments(executable.absolutePath, tokens)
+        } else {
+            listOf(executable.absolutePath) + tokens.drop(1)
         }
         val builder = ProcessBuilder(args)
             .directory(workingDirectory)
@@ -62,6 +64,9 @@ class WorkspaceCommandExecutor(
                 .joinToString(File.pathSeparator))
             put("LANG", "C.UTF-8")
             put("DSH_WORKSPACE", workingDirectory.absolutePath)
+            if (commandName == "git") {
+                putAll(WorkspaceGitReadOnlyPolicy.environmentVariables())
+            }
         }
         val process = builder.start()
         val captured = ByteArrayOutputStream()

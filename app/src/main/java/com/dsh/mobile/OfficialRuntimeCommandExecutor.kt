@@ -50,6 +50,7 @@ class OfficialRuntimeCommandExecutor(
         writeSynced(resolver, buildResolver()) // Refresh DNS before each short-lived guest command.
         val tokens = tokenize(commandLine)
         require(tokens.isNotEmpty()) { "Enter a command" }
+        if (tokens.first() == "git") WorkspaceGitReadOnlyPolicy.requireAllowed(tokens)
         val executable = EXECUTABLES[tokens.first()]
             ?: throw IllegalArgumentException("Command is not in the official Runtime workbench allowlist")
         require(tokens.size <= 128 && tokens.sumOf { it.length.toLong() } <= 32_768) {
@@ -78,6 +79,9 @@ class OfficialRuntimeCommandExecutor(
             "HOME=/root", "USER=root", "LOGNAME=root",
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/node/bin",
             "LANG=C.UTF-8", "TERM=dumb", "TMPDIR=/tmp",
+            *(if (tokens.first() == "git") {
+                WorkspaceGitReadOnlyPolicy.environmentVariables().map { (key, value) -> "$key=$value" }
+            } else emptyList()).toTypedArray(),
             executable
         )
         if (runtime.manifest.permissionDefaultEnv != null &&
@@ -92,7 +96,11 @@ class OfficialRuntimeCommandExecutor(
         }
         val workdirIndex = args.indexOf("-w")
         if (workdirIndex >= 0 && fakeProcBinds.isNotEmpty()) args.addAll(workdirIndex, fakeProcBinds)
-        args.addAll(tokens.drop(1))
+        if (tokens.first() == "git") {
+            args.addAll(WorkspaceGitReadOnlyPolicy.buildArguments(executable, tokens).drop(1))
+        } else {
+            args.addAll(tokens.drop(1))
+        }
         val builder = ProcessBuilder(args).directory(workspace).redirectErrorStream(true)
         builder.environment().apply {
             clear()
