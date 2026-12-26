@@ -48,10 +48,10 @@ class WorkspaceCommandExecutor(
         val executable = LocalRuntimeProcessHost.validateExecutable(
             runtimeRoot, manifest, candidates.single(), tokens.drop(1)
         )
-        val args = ArrayList<String>(tokens.size + 12).apply {
-            add(executable.absolutePath)
-            if (commandName == "git") addAll(GIT_CONFIG_ARGUMENTS)
-            addAll(tokens.drop(1))
+        val args = if (commandName == "git") {
+            WorkspaceGitReadOnlyPolicy.buildArguments(executable.absolutePath, tokens)
+        } else {
+            listOf(executable.absolutePath) + tokens.drop(1)
         }
         val builder = ProcessBuilder(args)
             .directory(workingDirectory)
@@ -65,12 +65,7 @@ class WorkspaceCommandExecutor(
             put("LANG", "C.UTF-8")
             put("DSH_WORKSPACE", workingDirectory.absolutePath)
             if (commandName == "git") {
-                put("GIT_CONFIG_NOSYSTEM", "1")
-                put("GIT_CONFIG_GLOBAL", "/dev/null")
-                put("GIT_TERMINAL_PROMPT", "0")
-                put("GIT_PAGER", "cat")
-                put("PAGER", "cat")
-                put("GIT_OPTIONAL_LOCKS", "0")
+                putAll(WorkspaceGitReadOnlyPolicy.environmentVariables())
             }
         }
         val process = builder.start()
@@ -156,10 +151,6 @@ class WorkspaceCommandExecutor(
         private const val MAX_COMMAND_CHARS = 8 * 1024
         private const val MAX_ARGUMENTS = 128
         private val SHELL_METACHARACTERS = setOf(';', '|', '&', '<', '>', '$', '`', '(', ')')
-        private val GIT_CONFIG_ARGUMENTS = listOf(
-            "-c", "core.fsmonitor=false", "-c", "core.pager=cat",
-            "-c", "pager.diff=false", "-c", "pager.log=false", "-c", "pager.status=false"
-        )
         private val BLOCKED_SHELLS = setOf("sh", "bash", "dash", "zsh", "ash", "busybox", "env")
     }
 }
