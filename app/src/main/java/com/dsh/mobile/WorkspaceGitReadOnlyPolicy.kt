@@ -21,4 +21,27 @@ internal object WorkspaceGitReadOnlyPolicy {
             "Only predefined read-only Git inspection commands are available"
         }
     }
+
+    fun buildArguments(executable: String, commandTokens: List<String>): List<String> {
+        requireAllowed(commandTokens)
+        return ArrayList<String>(commandTokens.size + GIT_CONFIG_ARGUMENTS.size).apply {
+            add(executable)
+            addAll(GIT_CONFIG_ARGUMENTS)
+            addAll(commandTokens.drop(1))
+        }
+    }
+
+    fun environmentVariables(): Map<String, String> = mapOf(
+        "GIT_CONFIG_NOSYSTEM" to "1",
+        "GIT_CONFIG_GLOBAL" to "/dev/null",
+        "GIT_TERMINAL_PROMPT" to "0",
+        "GIT_PAGER" to "cat",
+        "PAGER" to "cat",
+        "GIT_OPTIONAL_LOCKS" to "0"
+    )
+
+    private val GIT_CONFIG_ARGUMENTS = listOf(
+        "-c", "core.fsmonitor=false", "-c", "core.pager=cat",
+        "-c", "pager.diff=false", "-c", "pager.log=false", "-c", "pager.status=false"
+    )
 }
