@@ -1245,11 +1245,13 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         RuntimeServiceRegistry.setPermissionRequestHandler(permissionHandlerToken, ::requestPermission)
         worker.execute {
             var listener: Closeable? = null
+            var acquiredConversation: ChatSessionManager.Conversation? = null
             try {
                 val active = chatSessionCoordinator.connectOrRestore(client, workspacePath) { params ->
                     handleSessionUpdate(params, generation)
                 }
                 val opened = active.conversation
+                acquiredConversation = opened
                 val created = opened.session
                 listener = active.updates
                 check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
@@ -1290,7 +1292,10 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     refreshModelButton()
                 }
             } catch (failure: Exception) {
-                listener?.close()
+                runCatching { listener?.close() }
+                acquiredConversation?.takeIf { !it.resumed }?.let { opened ->
+                    runCatching { client.closeSession(opened.session.id) }
+                }
                 main.post {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
                     chatViewModel.setStatus("连接失败：${failure.message ?: "ACP 初始化错误"}")
@@ -1401,6 +1406,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 chatViewModel.setStatus("正在创建独立的 DSH 会话…")
                 worker.execute {
                     var listener: Closeable? = null
+                    var acquiredConversation: ChatSessionManager.Conversation? = null
                     try {
                         oldSubscription?.close()
                         // Keep the previous ACP session open; local history can resume it later.
@@ -1409,6 +1415,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                             handleSessionUpdate(params, generation)
                         }
                         val opened = active.conversation
+                        acquiredConversation = opened
                         val created = opened.session
                         listener = active.updates
                         check(RuntimeServiceRegistry.activeClient === client && client.isAlive) {
@@ -1434,7 +1441,10 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                             refreshModelButton()
                         }
                     } catch (failure: Exception) {
-                        listener?.close()
+                        runCatching { listener?.close() }
+                        acquiredConversation?.let { opened ->
+                            runCatching { client.closeSession(opened.session.id) }
+                        }
                         main.post {
                             if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
                             connectingClient = null
