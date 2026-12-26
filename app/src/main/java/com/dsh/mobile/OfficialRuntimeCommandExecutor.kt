@@ -79,7 +79,9 @@ class OfficialRuntimeCommandExecutor(
             "HOME=/root", "USER=root", "LOGNAME=root",
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/node/bin",
             "LANG=C.UTF-8", "TERM=dumb", "TMPDIR=/tmp",
-            *(if (tokens.first() == "git") GIT_ENVIRONMENT else emptyList()).toTypedArray(),
+            *(if (tokens.first() == "git") {
+                WorkspaceGitReadOnlyPolicy.environmentVariables().map { (key, value) -> "$key=$value" }
+            } else emptyList()).toTypedArray(),
             executable
         )
         if (runtime.manifest.permissionDefaultEnv != null &&
@@ -94,10 +96,10 @@ class OfficialRuntimeCommandExecutor(
         }
         val workdirIndex = args.indexOf("-w")
         if (workdirIndex >= 0 && fakeProcBinds.isNotEmpty()) args.addAll(workdirIndex, fakeProcBinds)
-        args.addAll(tokens.drop(1))
         if (tokens.first() == "git") {
-            val gitExecutableIndex = args.indexOf(executable)
-            args.addAll(gitExecutableIndex + 1, GIT_CONFIG_ARGUMENTS)
+            args.addAll(WorkspaceGitReadOnlyPolicy.buildArguments(executable, tokens).drop(1))
+        } else {
+            args.addAll(tokens.drop(1))
         }
         val builder = ProcessBuilder(args).directory(workspace).redirectErrorStream(true)
         builder.environment().apply {
@@ -190,15 +192,6 @@ class OfficialRuntimeCommandExecutor(
 
     companion object {
         const val MAX_OUTPUT_BYTES = 1024 * 1024
-        private val GIT_ENVIRONMENT = listOf(
-            "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
-            "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "PAGER=cat",
-            "GIT_OPTIONAL_LOCKS=0"
-        )
-        private val GIT_CONFIG_ARGUMENTS = listOf(
-            "-c", "core.fsmonitor=false", "-c", "core.pager=cat",
-            "-c", "pager.diff=false", "-c", "pager.log=false", "-c", "pager.status=false"
-        )
         private val SHELL_OPERATORS = setOf(';', '|', '&', '<', '>', '$', '`', '(', ')')
         private val EXECUTABLES = mapOf(
             "git" to "/usr/bin/git",
