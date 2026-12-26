@@ -1664,6 +1664,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     if (generation != conversationGeneration || isFinishing || isDestroyed) {
                         runCatching { listener?.close() }
                         return@post
+                    }
                     session = resumed
                     chatViewModel.setSession(resumed.id, target.workspacePath)
                     updateSubscription = listener
@@ -1698,7 +1699,12 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private fun closeSessionAsync(client: AcpGateway, sessionId: String) {
         val closeTask = Runnable { runCatching { client.closeSession(sessionId) } }
         runCatching { worker.execute(closeTask) }
-            .onFailure { closeTask.run() }
+            .onFailure {
+                Thread(closeTask, "dsh-session-cleanup").apply {
+                    isDaemon = true
+                    start()
+                }
+            }
     }
 
     private fun requestPermission(params: org.json.JSONObject): String {
