@@ -40,6 +40,7 @@ class WorkspaceCommandExecutor(
         val tokens = tokenize(commandLine)
         require(tokens.isNotEmpty()) { "Enter a command" }
         val commandName = tokens.first()
+        if (commandName == "git") WorkspaceGitReadOnlyPolicy.requireAllowed(tokens)
         require(commandName.matches(Regex("^[A-Za-z0-9._+-]{1,64}$"))) { "Invalid executable name" }
         require(commandName !in BLOCKED_SHELLS) { "Shell interpreters are disabled; run an allowlisted program directly" }
         val candidates = manifest.executablePaths.filter { it.substringAfterLast('/') == commandName }
@@ -47,8 +48,9 @@ class WorkspaceCommandExecutor(
         val executable = LocalRuntimeProcessHost.validateExecutable(
             runtimeRoot, manifest, candidates.single(), tokens.drop(1)
         )
-        val args = ArrayList<String>(tokens.size).apply {
+        val args = ArrayList<String>(tokens.size + 12).apply {
             add(executable.absolutePath)
+            if (commandName == "git") addAll(GIT_CONFIG_ARGUMENTS)
             addAll(tokens.drop(1))
         }
         val builder = ProcessBuilder(args)
@@ -62,6 +64,14 @@ class WorkspaceCommandExecutor(
                 .joinToString(File.pathSeparator))
             put("LANG", "C.UTF-8")
             put("DSH_WORKSPACE", workingDirectory.absolutePath)
+            if (commandName == "git") {
+                put("GIT_CONFIG_NOSYSTEM", "1")
+                put("GIT_CONFIG_GLOBAL", "/dev/null")
+                put("GIT_TERMINAL_PROMPT", "0")
+                put("GIT_PAGER", "cat")
+                put("PAGER", "cat")
+                put("GIT_OPTIONAL_LOCKS", "0")
+            }
         }
         val process = builder.start()
         val captured = ByteArrayOutputStream()
@@ -146,6 +156,10 @@ class WorkspaceCommandExecutor(
         private const val MAX_COMMAND_CHARS = 8 * 1024
         private const val MAX_ARGUMENTS = 128
         private val SHELL_METACHARACTERS = setOf(';', '|', '&', '<', '>', '$', '`', '(', ')')
+        private val GIT_CONFIG_ARGUMENTS = listOf(
+            "-c", "core.fsmonitor=false", "-c", "core.pager=cat",
+            "-c", "pager.diff=false", "-c", "pager.log=false", "-c", "pager.status=false"
+        )
         private val BLOCKED_SHELLS = setOf("sh", "bash", "dash", "zsh", "ash", "busybox", "env")
     }
 }
