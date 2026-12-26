@@ -3,13 +3,29 @@ package com.dsh.mobile
 import java.io.Closeable
 
 /**
+ * Narrow application boundary used by the coordinator. Keeping it independent from the
+ * Android-backed manager lets lifecycle/ownership behavior be tested without SQLite.
+ */
+internal interface ChatSessionOperations {
+    fun create(client: AcpGateway, workspacePath: String): ChatSessionManager.Conversation
+    fun openLatestOrCreate(client: AcpGateway, workspacePath: String): ChatSessionManager.Conversation
+    fun open(client: AcpGateway, target: ChatSessionManager.HistoryItem): ChatSessionManager.Conversation
+    fun listen(
+        client: AcpGateway,
+        sessionId: String,
+        listener: (org.json.JSONObject) -> Unit
+    ): Closeable
+}
+
+/**
  * Coordinates ACP session acquisition with its matching update subscription.
  *
- * Call these methods from the chat worker thread. UI state and lifecycle decisions remain
- * with the Activity/ViewModel; durable history remains owned by ChatSessionManager.
+ * The returned ActiveSession is the ownership-transfer object: before it is returned the
+ * coordinator owns cleanup on failure; after return the caller owns the subscription and
+ * must close it when replaced or destroyed. Session lifetime itself remains with ACP/history.
  */
 class ChatSessionCoordinator(
-    private val sessions: ChatSessionManager
+    private val sessions: ChatSessionOperations
 ) {
     data class ActiveSession(
         val conversation: ChatSessionManager.Conversation,
@@ -51,12 +67,12 @@ class ChatSessionCoordinator(
         conversation: ChatSessionManager.Conversation,
         onUpdate: (org.json.JSONObject) -> Unit
     ): ActiveSession {
+        var subscription: Closeable? = null
         return try {
-            ActiveSession(
-                conversation = conversation,
-                updates = sessions.listen(client, conversation.session.id, onUpdate)
-            )
+            subscription = sessions.listen(client, conversation.session.id, onUpdate)
+            ActiveSession(conversation, subscription)
         } catch (failure: Exception) {
+            runCatching { subscription?.close() }
             if (!conversation.resumed) {
                 runCatching { client.closeSession(conversation.session.id) }
             }
