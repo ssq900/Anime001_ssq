@@ -9,7 +9,7 @@ import java.io.Closeable
  * The Activity remains responsible for rendering and user interaction; this class owns
  * ACP create/resume operations and the durable transcript boundary.
  */
-class ChatSessionManager(context: Context) : Closeable {
+class ChatSessionManager(context: Context) : Closeable, ChatSessionOperations {
     data class HistoryItem(
         val sessionId: String,
         val title: String,
@@ -35,7 +35,7 @@ class ChatSessionManager(context: Context) : Closeable {
 
     private val store = ChatSessionStore(context.applicationContext)
 
-    fun create(client: AcpGateway, workspacePath: String): Conversation {
+    override fun create(client: AcpGateway, workspacePath: String): Conversation {
         requireWorkspace(workspacePath)
         val session = client.createSession(workspacePath)
         return try {
@@ -54,7 +54,7 @@ class ChatSessionManager(context: Context) : Closeable {
         }
     }
 
-    fun openLatestOrCreate(client: AcpGateway, workspacePath: String): Conversation {
+    override fun openLatestOrCreate(client: AcpGateway, workspacePath: String): Conversation {
         requireWorkspace(workspacePath)
         val latest = store.recentSessions(workspacePath, 1).firstOrNull()
         if (latest != null) {
@@ -71,7 +71,7 @@ class ChatSessionManager(context: Context) : Closeable {
         return create(client, workspacePath)
     }
 
-    fun open(client: AcpGateway, target: HistoryItem): Conversation {
+    override fun open(client: AcpGateway, target: HistoryItem): Conversation {
         requireWorkspace(target.workspacePath)
         val session = client.resumeSession(target.sessionId, target.workspacePath)
         return Conversation(
@@ -110,7 +110,7 @@ class ChatSessionManager(context: Context) : Closeable {
         store.updateLatestAssistantMessage(sessionId, body)
     }
 
-    fun listen(
+    override fun listen(
         client: AcpGateway,
         sessionId: String,
         listener: (org.json.JSONObject) -> Unit
