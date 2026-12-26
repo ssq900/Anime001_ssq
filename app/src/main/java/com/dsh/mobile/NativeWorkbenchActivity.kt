@@ -56,7 +56,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
     private var assistantMessageIndex: Int
         get() = chatViewModel.uiState.value.assistantMessageIndex
         set(value) = chatViewModel.setAssistantMessageIndex(value)
-    @Volatile private var conversationGeneration = 0
+    private val conversationGeneration = WorkbenchGeneration()
     private var approvalCount = 0
     private var modelSettings: List<ModelSetting> = emptyList()
     private var modelButton: Button? = null
@@ -1237,7 +1237,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         }
         if (connectingClient === client) return
         connectingClient = client
-        val generation = conversationGeneration
+        val generation = conversationGeneration.current()
         val workspacePath = RuntimeServiceRegistry.activeGuestWorkspace ?: workspace.canonicalPath
         chatViewModel.setSession(activeChatSessionId, workspacePath)
         chatViewModel.setStatus("正在连接 DSH ACP · ${workspace.name}")
@@ -1260,7 +1260,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 val restoredMessages = opened.messages
                 val settings = opened.modelSettings
                 main.post {
-                    if (generation != conversationGeneration || isFinishing || isDestroyed) {
+                    if (!conversationGeneration.isCurrent(generation) || isFinishing || isDestroyed) {
                         runCatching { listener?.close() }
                         if (!opened.resumed) closeSessionAsync(client, created.id)
                         return@post
@@ -1297,7 +1297,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                     runCatching { client.closeSession(opened.session.id) }
                 }
                 main.post {
-                    if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
+                    if (!conversationGeneration.isCurrent(generation) || isFinishing || isDestroyed) return@post
                     chatViewModel.setStatus("连接失败：${failure.message ?: "ACP 初始化错误"}")
                     addMessage("系统", "无法恢复或创建 DSH 会话。请检查运行时安装和工作区权限。", false)
                 }
@@ -1377,7 +1377,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         val client = RuntimeServiceRegistry.activeClient
         val workspace = RuntimeServiceRegistry.activeWorkspace
         if (client == null || workspace == null) {
-            conversationGeneration++
+            conversationGeneration.advance()
             chatViewModel.setSession(null, activeWorkspacePath)
             chatViewModel.clearMessages()
             assistantMessage = null
@@ -1393,7 +1393,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             .setNegativeButton("取消", null)
             .setPositiveButton("新建") { _, _ ->
                 val oldSubscription = updateSubscription
-                val generation = ++conversationGeneration
+                val generation = conversationGeneration.advance()
                 session = null
                 chatViewModel.setSession(null, activeWorkspacePath)
                 updateSubscription = null
@@ -1424,7 +1424,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                         val settings = opened.modelSettings
                         val createdListener = listener ?: error("ACP update subscription was not created")
                         main.post {
-                            if (generation != conversationGeneration || isFinishing || isDestroyed) {
+                            if (!conversationGeneration.isCurrent(generation) || isFinishing || isDestroyed) {
                                 runCatching { createdListener.close() }
                                 closeSessionAsync(client, created.id)
                                 return@post
@@ -1446,7 +1446,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                             runCatching { client.closeSession(opened.session.id) }
                         }
                         main.post {
-                            if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
+                            if (!conversationGeneration.isCurrent(generation) || isFinishing || isDestroyed) return@post
                             connectingClient = null
                             addMessage("系统", "新建会话失败：${failure.message ?: "未知错误"}", false)
                             chatViewModel.setStatus("新会话创建失败，正在尝试重新连接…")
@@ -1463,7 +1463,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
         if (text.isEmpty()) return
         val client = RuntimeServiceRegistry.activeClient
         val current = session
-        val requestGeneration = conversationGeneration
+        val requestGeneration = conversationGeneration.current()
         if (client == null || current == null) {
             addMessage("系统", "本机 Agent 尚未连接。请先安装并启动受验证的本机运行时。", false)
             return
@@ -1477,7 +1477,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             try {
                 val result = client.prompt(current.id, text)
                 main.post {
-                    if (requestGeneration != conversationGeneration) return@post
+                    if (!conversationGeneration.isCurrent(requestGeneration)) return@post
                     chatViewModel.setSending(false)
                     chatViewModel.setStatus("本机 Agent · ${result.optString("stopReason", "已完成")}")
                     if (assistantMessageIndex in conversation.indices && conversation[assistantMessageIndex].body == "正在思考…") {
@@ -1488,7 +1488,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 }
             } catch (failure: Exception) {
                 main.post {
-                    if (requestGeneration != conversationGeneration) return@post
+                    if (!conversationGeneration.isCurrent(requestGeneration)) return@post
                     if (assistantMessageIndex in conversation.indices) {
                         chatViewModel.updateMessage(assistantMessageIndex) { it.copy(body = "请求失败：${failure.message ?: "未知错误"}") }
                         assistantMessage?.text = "DSH\n${conversation[assistantMessageIndex].body}"
@@ -1509,7 +1509,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 if (block.optString("type") != "text") return
                 val text = block.optString("text")
                 main.post {
-                    if (generation != conversationGeneration) return@post
+                    if (!conversationGeneration.isCurrent(generation)) return@post
                     if (assistantMessageIndex !in conversation.indices) {
                         assistantMessage = addMessage("DSH", "", false)
                         assistantMessageIndex = conversation.lastIndex
@@ -1527,14 +1527,14 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             "tool_call" -> {
                 val title = update.optString("title", "工具调用")
                 main.post {
-                    if (generation != conversationGeneration) return@post
+                    if (!conversationGeneration.isCurrent(generation)) return@post
                     addMessage("工具", "正在执行：$title", false)
                 }
             }
             "tool_call_update" -> {
                 val state = update.optString("status", "updated")
                 main.post {
-                    if (generation != conversationGeneration) return@post
+                    if (!conversationGeneration.isCurrent(generation)) return@post
                     chatViewModel.setStatus("工具状态：$state")
                 }
             }
@@ -1641,7 +1641,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             showMessage("无法恢复会话", "本机 DSH Runtime 当前未连接。")
             return
         }
-        val generation = ++conversationGeneration
+        val generation = conversationGeneration.advance()
         val oldSubscription = updateSubscription
         updateSubscription = null
         session = null
@@ -1661,7 +1661,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
                 val history = opened.messages
                 runCatching { oldSubscription?.close() }
                 main.post {
-                    if (generation != conversationGeneration || isFinishing || isDestroyed) {
+                    if (!conversationGeneration.isCurrent(generation) || isFinishing || isDestroyed) {
                         runCatching { listener?.close() }
                         return@post
                     }
@@ -1685,7 +1685,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             } catch (failure: Exception) {
                 runCatching { listener?.close() }
                 main.post {
-                    if (generation != conversationGeneration || isFinishing || isDestroyed) return@post
+                    if (!conversationGeneration.isCurrent(generation) || isFinishing || isDestroyed) return@post
                     runCatching { oldSubscription?.close() }
                     connectingClient = null
                     chatViewModel.setStatus("历史会话恢复失败")
@@ -1802,7 +1802,7 @@ class NativeWorkbenchActivity : AppCompatActivity() {
             pending.run()
         }
         // Invalidate any in-flight acquisition before releasing Activity-owned resources.
-        conversationGeneration++
+        conversationGeneration.advance()
         runCatching { updateSubscription?.close() }
         updateSubscription = null
         RuntimeServiceRegistry.clearClientLifecycleListener(permissionHandlerToken)
