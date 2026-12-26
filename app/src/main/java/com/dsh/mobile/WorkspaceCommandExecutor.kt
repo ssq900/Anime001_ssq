@@ -15,6 +15,10 @@ data class WorkspaceCommandResult(
     val outputTruncated: Boolean
 )
 
+interface WorkspaceCommandRunner {
+    fun execute(commandLine: String, timeoutSeconds: Long = 30L): WorkspaceCommandResult
+}
+
 /**
  * Runs a single allowlisted executable in the selected workspace.
  *
@@ -26,12 +30,12 @@ class WorkspaceCommandExecutor(
     private val runtimeRoot: File,
     private val manifest: LocalRuntimeManifest,
     workspace: File
-) {
+) : WorkspaceCommandRunner {
     private val workingDirectory = workspace.canonicalFile
 
     init { require(workingDirectory.isDirectory && workingDirectory.canRead()) }
 
-    fun execute(commandLine: String, timeoutSeconds: Long = DEFAULT_TIMEOUT_SECONDS): WorkspaceCommandResult {
+    override fun execute(commandLine: String, timeoutSeconds: Long): WorkspaceCommandResult {
         require(timeoutSeconds in 1..MAX_TIMEOUT_SECONDS)
         val tokens = tokenize(commandLine)
         require(tokens.isNotEmpty()) { "Enter a command" }

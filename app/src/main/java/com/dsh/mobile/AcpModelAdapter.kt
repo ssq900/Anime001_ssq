@@ -24,7 +24,7 @@ data class ModelSetting(
  * Vendor-neutral model control plane backed by DSH's advertised ACP config options.
  * DSH groups model choices by provider; the currentValue field is the authoritative selection.
  */
-class AcpModelAdapter(private val client: AcpStdioClient) {
+class AcpModelAdapter(private val client: AcpGateway) {
     fun readSettings(configOptions: JSONArray): List<ModelSetting> = parseSettings(configOptions)
 
     fun select(sessionId: String, setting: ModelSetting, value: String): List<ModelSetting> {

@@ -64,6 +64,19 @@ class WorkspaceFileServiceTest {
     }
 
     @Test
+    fun readRejectsFileLargerThanCallerLimit() {
+        val root = Files.createTempDirectory("dsh-workspace-read-limit").toFile()
+        try {
+            val service = WorkspaceFileService(root)
+            service.write("large.txt", "1234567890", createOnly = true)
+            assertTrue(runCatching { service.read("large.txt", maxBytes = 4) }.isFailure)
+            assertEquals("1234567890", service.read("large.txt", maxBytes = 10))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun emptyWorkspaceListsNoFiles() {
         val root = Files.createTempDirectory("dsh-workspace").toFile()
         try {

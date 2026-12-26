@@ -21,16 +21,38 @@ class AcpAgentSchedulerConcurrencyTest {
         try {
             val steps = listOf(
                 AgentStep(id = "research", role = AgentRole.RESEARCHER, title = "Research", instruction = "Research the task"),
-                AgentStep(id = "inspect", role = AgentRole.REVIEWER, title = "Inspect", instruction = "Inspect the workspace"),
+                AgentStep(id = "inspect", role = AgentRole.RESEARCHER, title = "Inspect", instruction = "Inspect the workspace"),
                 AgentStep(id = "implement", role = AgentRole.DEVELOPER, title = "Implement", instruction = "Implement after both prerequisites", dependencies = listOf("research", "inspect"))
             )
             val task = AgentTaskReducer.plan(AgentTask(goal = "Exercise concurrent scheduling"), steps)
 
             val result = AcpAgentScheduler(client, maxParallelSteps = 2).execute(task, workspace)
 
-            assertEquals(AgentTaskStatus.SUCCEEDED, result.status)
+            assertEquals("Task did not complete: ${result.steps.joinToString { "${it.id}=${it.status} (${it.error})" }}", AgentTaskStatus.SUCCEEDED, result.status)
+            assertEquals(workspace.canonicalPath, result.workspacePath)
             assertEquals(2, process.maxConcurrentPrompts.get())
             assertEquals(AgentStepStatus.SUCCEEDED, result.steps.first { it.id == "implement" }.status)
+        } finally {
+            client.close()
+            workspace.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun refusesToResumeTaskInDifferentWorkspace() {
+        val process = FakeAcpProcess()
+        val client = AcpStdioClient(process)
+        val workspace = Files.createTempDirectory("dsh-agent-workspace-binding").toFile()
+        try {
+            val task = AgentTaskReducer.plan(
+                AgentTask(goal = "Do not cross workspace boundaries", workspacePath = workspace.canonicalPath + "-other"),
+                listOf(AgentStep(role = AgentRole.GENERAL, title = "Inspect", instruction = "Inspect"))
+            )
+            val result = runCatching {
+                AcpAgentScheduler(client).execute(task, workspace)
+            }
+            assertEquals(true, result.isFailure)
+            assertEquals(0, process.maxConcurrentPrompts.get())
         } finally {
             client.close()
             workspace.deleteRecursively()

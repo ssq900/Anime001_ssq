@@ -30,6 +30,7 @@ class LocalRuntimeService : Service() {
             ACTION_STOP -> {
                 supervisor?.close()
                 supervisor = null
+                RuntimeServiceRegistry.unregisterDnsMonitor()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
             }
@@ -104,6 +105,7 @@ class LocalRuntimeService : Service() {
     override fun onDestroy() {
         supervisor?.close()
         supervisor = null
+        RuntimeServiceRegistry.unregisterDnsMonitor()
         super.onDestroy()
     }
 
@@ -130,6 +132,65 @@ object RuntimeServiceRegistry {
     @Volatile var processFactory: (() -> ManagedRuntimeProcess)? = null
     @Volatile var activeClient: AcpStdioClient? = null
     @Volatile var activeWorkspace: java.io.File? = null
+    @Volatile var activeGuestWorkspace: String? = null
     @Volatile var activeRuntimeRoot: java.io.File? = null
     @Volatile var activeManifest: LocalRuntimeManifest? = null
+    @Volatile private var clientLifecycleOwner: Any? = null
+    @Volatile private var clientLifecycleListener: (() -> Unit)? = null
+    @Volatile private var permissionRequestOwner: Any? = null
+    @Volatile var permissionRequestHandler: ((org.json.JSONObject) -> String)? = null
+        private set
+    @Volatile private var dnsManager: android.net.ConnectivityManager? = null
+    @Volatile private var dnsCallback: android.net.ConnectivityManager.NetworkCallback? = null
+
+    @Synchronized
+    fun registerDnsMonitor(
+        manager: android.net.ConnectivityManager,
+        callback: android.net.ConnectivityManager.NetworkCallback
+    ) {
+        dnsManager = manager
+        dnsCallback = callback
+    }
+
+    @Synchronized
+    fun unregisterDnsMonitor() {
+        val manager = dnsManager
+        val callback = dnsCallback
+        dnsManager = null
+        dnsCallback = null
+        if (manager != null && callback != null) runCatching { manager.unregisterNetworkCallback(callback) }
+    }
+
+    @Synchronized
+    fun setClientLifecycleListener(owner: Any, listener: () -> Unit) {
+        clientLifecycleOwner = owner
+        clientLifecycleListener = listener
+    }
+
+    @Synchronized
+    fun notifyClientLifecycleChanged() {
+        runCatching { clientLifecycleListener?.invoke() }
+    }
+
+    @Synchronized
+    fun clearClientLifecycleListener(owner: Any) {
+        if (clientLifecycleOwner === owner) {
+            clientLifecycleOwner = null
+            clientLifecycleListener = null
+        }
+    }
+
+    @Synchronized
+    fun setPermissionRequestHandler(owner: Any, handler: (org.json.JSONObject) -> String) {
+        permissionRequestOwner = owner
+        permissionRequestHandler = handler
+    }
+
+    @Synchronized
+    fun clearPermissionRequestHandler(owner: Any) {
+        if (permissionRequestOwner === owner) {
+            permissionRequestOwner = null
+            permissionRequestHandler = null
+        }
+    }
 }
