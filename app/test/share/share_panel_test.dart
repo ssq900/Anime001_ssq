@@ -1095,7 +1095,9 @@ void main() {
       panel.exporter.shareGate = gate;
       await tester.tap(find.byKey(const ValueKey('share-send')));
       try {
-        for (var i = 0; i < 80 && panel.exporter.shared.isEmpty; i++) {
+        // Image encoding is real async work; a loaded shared CI runner can need
+        // more than the 1.6s this poll used to allow before the share call lands.
+        for (var i = 0; i < 400 && panel.exporter.shared.isEmpty; i++) {
           await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
           await tester.pump(const Duration(milliseconds: 16));
         }

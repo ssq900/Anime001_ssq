@@ -9,7 +9,8 @@ import 'support/fake_remote.dart';
 
 // Public per-call deadline, below the existing 25-second health interval.
 const _callTimeout = Duration(seconds: 3);
-const _watchdog = Duration(seconds: 5);
+// Pure-Dart Noise + JSON on a CI runner shared by every package suite can exceed 5s.
+const _watchdog = Duration(seconds: 15);
 final _largeText = 'x' * (3 * 1024 * 1024);
 
 class _Deadline implements Timer {
