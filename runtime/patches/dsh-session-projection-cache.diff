@@ -1,0 +1,74 @@
+# Refresh the requested checkpoint before cold reads; upstream exposes only the already loaded record (title-projection-refresh.test.mjs).
+# Session deletion: Forget checkpoints and fence stale reads/writes; upstream has no delete lifecycle (session-deletion-core, live).
+# Session deletion: Keep overlapping snapshots ordered across log flush and mutation lease waits (title-projection-refresh).
+--- a/node_modules/@deepseek-ai/dsh-session-projection-cache/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-projection-cache/lib/index.js
+@@ -159,6 +159,10 @@
+ 		this.table = domain.table("sessions");
+ 		this.installWritePath();
+ 	}
++	/** Refresh only the requested checkpoint; alternate backends retain their read contract. */
++	async refresh(id) {
++		await this.requireTable().refresh(id);
++	}
+ 	/**
+ 	* The stored record for one session, accepted only when its bound log
+ 	* identity matches `expected`. A session id names a slot, not a lifecycle:
+@@ -172,6 +176,7 @@
+ 	* @returns the identity-matching record, or `undefined` (absent or unrelated).
+ 	*/
+ 	recordFor(id, expected) {
++		if (this.ctx.get("sessionPersistence")?.dshGoDeletion?.deleted(id)) return void 0;
+ 		const record = this.requireTable().get(id);
+ 		if (record === void 0) return void 0;
+ 		return identityMatches(record.identity, expected) ? record : void 0;
+@@ -204,6 +209,7 @@
+ 	* @returns the record's rows, or `undefined` when no record exists or its identity differs.
+ 	*/
+ 	checkpointRowsForHeader(header, options) {
++		if (this.ctx.get("sessionPersistence")?.dshGoDeletion?.deleted(header.id)) return void 0;
+ 		const record = this.requireTable().get(header.id);
+ 		if (record === void 0) return void 0;
+ 		const expected = lifecycleIdentityOf(header);
+@@ -239,2 +245 @@
+-		if (this.ctx.sessions.get(session.id) === session) await this.ctx.sessions.flush(session);
+-		await this.put(session.id, identityOf(session.header, session.inheritedEventCount), rows);
++		await this.put(session.id, identityOf(session.header, session.inheritedEventCount), rows, session);
+@@ -295,7 +300,36 @@
+ 		}
+ 	}
+ 	/** Replace one session's stored record with its log identity and a detached snapshot of `rows`. */
+-	async put(id, identity, rows) {
++	dshGoDeletionVersion = 1;
++	dshGoCheckpoints = new Map();
++	async dshGoForget(id) {
++		for (const session of this.dirty.keys()) if (session.id === id) {
++			this.markClean(session);
++			this.dirty.delete(session);
++		}
++		await this.requireTable().delete(id);
++	}
++	async put(id, identity, rows, session) {
++		// A flush or lease wait can let a newer snapshot reach the domain queue first.
++		// Compare only overlapping calls, never persisted seqs across log lifecycles.
++		const pending = this.dshGoCheckpoints.get(id) ?? { active: 0, issued: 0, queued: 0 };
++		this.dshGoCheckpoints.set(id, pending);
++		const order = ++pending.issued;
++		pending.active++;
++		try {
++			if (session !== void 0 && this.ctx.sessions.get(id) === session) await this.ctx.sessions.flush(session);
++			const commit = () => {
++				if (order < pending.queued) return pending.write;
++				pending.queued = order;
++				return pending.write = this.dshGoPut(id, identity, rows);
++			};
++			const seam = this.ctx.get("sessionPersistence")?.dshGoDeletion;
++			await (seam === void 0 ? commit() : seam.cacheWrite(id, commit));
++		} finally {
++			if (--pending.active === 0) this.dshGoCheckpoints.delete(id);
++		}
++	}
++	async dshGoPut(id, identity, rows) {
+ 		const detached = snapshotJsonValue(rows);
+ 		if (detached === void 0) throw new TypeError("projection checkpoint is not losslessly JSON-serializable (a unit state violates the plain-JSON contract)");
+ 		await this.requireTable().put(id, {
