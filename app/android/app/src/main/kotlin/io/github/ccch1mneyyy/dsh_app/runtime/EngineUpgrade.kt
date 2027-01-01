@@ -1,15 +1,13 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.channels.FileChannel
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS
-import io.github.ccch1mneyyy.dsh_app.compat.StandardCopyOption.ATOMIC_MOVE
-import io.github.ccch1mneyyy.dsh_app.compat.StandardCopyOption.REPLACE_EXISTING
-import io.github.ccch1mneyyy.dsh_app.compat.StandardOpenOption
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.StandardOpenOption
 
 /** An upgrade must never fall back to rebuilding an existing user system. */
 internal class RuntimeUpgradeBlocked(reason: String) : IllegalStateException("runtime_upgrade_blocked:$reason")
@@ -38,7 +36,7 @@ internal class EngineUpgrade(
     private val base: File,
     private val sync: () -> Unit,
     private val syncDirectory: (File) -> Unit = { dir ->
-        FileChannel.open(dir.toCompatPath(), StandardOpenOption.READ).use { it.force(true) }
+        FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { it.force(true) }
     },
     private val afterStep: (String) -> Unit = {},
 ) {
@@ -88,7 +86,7 @@ internal class EngineUpgrade(
             remove(preparing)
             return null
         }
-        if (!Files.isDirectory(pending.toCompatPath(), NOFOLLOW_LINKS)) throw RuntimeUpgradeBlocked("transaction")
+        if (!Files.isDirectory(pending.toPath(), NOFOLLOW_LINKS)) throw RuntimeUpgradeBlocked("transaction")
         val version = try { File(pending, "version").readText() }
             catch (_: Exception) { throw RuntimeUpgradeBlocked("transaction") }
         validateVersion(version)
@@ -102,7 +100,7 @@ internal class EngineUpgrade(
             safePath(File(pending, "new"), path)
             safePath(File(pending, "old"), path)
         }
-        if (Files.deleteIfExists(marker.toCompatPath())) syncDirectory(base)
+        if (Files.deleteIfExists(marker.toPath())) syncDirectory(base)
         afterStep("retired")
         for (path in ENGINE_PATHS) {
             val target = safePath(root, path)
@@ -142,7 +140,7 @@ internal class EngineUpgrade(
             directory = directory.parentFile ?: throw RuntimeUpgradeBlocked("layout")
         }
         for (next in missing.asReversed()) {
-            Files.createDirectory(next.toCompatPath())
+            Files.createDirectory(next.toPath())
             syncDirectory(next)
             syncDirectory(next.parentFile!!)
         }
@@ -160,15 +158,15 @@ internal class EngineUpgrade(
         if (!version.matches(Regex("[A-Za-z0-9._-]+"))) throw RuntimeUpgradeBlocked("transaction")
     }
 
-    private fun present(file: File): Boolean = Files.exists(file.toCompatPath(), NOFOLLOW_LINKS)
+    private fun present(file: File): Boolean = Files.exists(file.toPath(), NOFOLLOW_LINKS)
 
     private fun safePath(tree: File, relative: String): File {
         // Managed leaf symlinks are moved as links, never followed. A user's
         // symlinked parent must not redirect an upgrade outside the system.
         var parent: File? = File(tree, relative).parentFile
         while (parent != null) {
-            if (Files.isSymbolicLink(parent.toCompatPath())) throw RuntimeUpgradeBlocked("symlink")
-            if (present(parent) && !Files.isDirectory(parent.toCompatPath(), NOFOLLOW_LINKS)) {
+            if (Files.isSymbolicLink(parent.toPath())) throw RuntimeUpgradeBlocked("symlink")
+            if (present(parent) && !Files.isDirectory(parent.toPath(), NOFOLLOW_LINKS)) {
                 throw RuntimeUpgradeBlocked("layout")
             }
             if (parent == tree) break
@@ -179,19 +177,19 @@ internal class EngineUpgrade(
 
     private fun remove(file: File) {
         if (!present(file)) return
-        if (Files.isDirectory(file.toCompatPath(), NOFOLLOW_LINKS)) {
+        if (Files.isDirectory(file.toPath(), NOFOLLOW_LINKS)) {
             for (child in file.listFiles() ?: throw IllegalStateException("could not list engine transaction")) remove(child)
         }
-        Files.delete(file.toCompatPath())
+        Files.delete(file.toPath())
     }
 }
 
 /** Publish only a complete marker, after its caller has synced the runtime data. */
 internal fun publishRuntimeVersion(base: File, version: String, syncDirectory: (File) -> Unit) {
     val temporary = File(base, "rootfs.version.next")
-    Files.deleteIfExists(temporary.toCompatPath())
+    Files.deleteIfExists(temporary.toPath())
     writeSynced(temporary, version)
-    Files.move(temporary.toCompatPath(), File(base, "rootfs.version").toCompatPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+    Files.move(temporary.toPath(), File(base, "rootfs.version").toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
     syncDirectory(base)
 }
 

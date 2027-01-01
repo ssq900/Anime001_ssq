@@ -1,10 +1,8 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 /**
  * The default launch where available: the same prepared PRoot command, run by tawc's
@@ -121,7 +119,7 @@ object TawcrootLaunch {
      * into the host or copy any data from the original Direct installation.
      */
     internal fun prepareAliasParents(rootfs: File): Boolean {
-        val root = rootfs.canonicalFile.toCompatPath()
+        val root = rootfs.canonicalFile.toPath()
         var dir = root
         for (part in root.parent) {
             dir = dir.resolve(part)
@@ -133,10 +131,10 @@ object TawcrootLaunch {
     /** (Re)creates the dev view's links; nothing else lives in that directory. */
     fun writeDevView(view: DevView) {
         val dir = File(view.directory)
-        check(!Files.isSymbolicLink(dir.toCompatPath()) && (dir.isDirectory || dir.mkdirs())) { "tawcroot: cannot create ${dir.name}" }
+        check(!Files.isSymbolicLink(dir.toPath()) && (dir.isDirectory || dir.mkdirs())) { "tawcroot: cannot create ${dir.name}" }
         for ((name, target) in view.links) {
-            val link = File(dir, name).toCompatPath()
-            val expected = File(target).toCompatPath()
+            val link = File(dir, name).toPath()
+            val expected = File(target).toPath()
             val existing = try {
                 if (Files.isSymbolicLink(link)) Files.readSymbolicLink(link) else null
             } catch (_: Exception) {

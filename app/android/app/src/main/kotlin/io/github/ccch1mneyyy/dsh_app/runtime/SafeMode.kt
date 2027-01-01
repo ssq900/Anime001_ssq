@@ -1,10 +1,8 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
 import java.io.IOException
-import io.github.ccch1mneyyy.dsh_app.compat.Files
+import java.nio.file.Files
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -288,7 +286,7 @@ object SafeMode {
     fun prepare(rootfs: File, briefing: Briefing) {
         val dir = realDir(guestFile(rootfs, GUEST_DIR))
         val home = File(dir, "home")
-        if (Files.isSymbolicLink(home.toCompatPath()) || (home.exists() && !home.isDirectory)) {
+        if (Files.isSymbolicLink(home.toPath()) || (home.exists() && !home.isDirectory)) {
             throw IOException("rescue home must be a real directory: ${home.path}")
         }
         realDir(home)
@@ -514,7 +512,7 @@ object SafeMode {
 
     /** A real directory at [dir]: a symlink or file planted there is removed first (never followed). */
     private fun realDir(dir: File): File {
-        if (Files.isSymbolicLink(dir.toCompatPath()) || (dir.exists() && !dir.isDirectory)) {
+        if (Files.isSymbolicLink(dir.toPath()) || (dir.exists() && !dir.isDirectory)) {
             if (!dir.delete()) throw IOException("could not remove ${dir.path}")
         }
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("could not create ${dir.path}")

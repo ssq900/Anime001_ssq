@@ -1,19 +1,17 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
 import java.io.IOException
-import io.github.ccch1mneyyy.dsh_app.compat.FileVisitResult
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption
-import io.github.ccch1mneyyy.dsh_app.compat.NoSuchFileException
-import io.github.ccch1mneyyy.dsh_app.compat.Path
-import io.github.ccch1mneyyy.dsh_app.compat.Paths
-import io.github.ccch1mneyyy.dsh_app.compat.SimpleFileVisitor
-import io.github.ccch1mneyyy.dsh_app.compat.StandardCopyOption
-import io.github.ccch1mneyyy.dsh_app.compat.BasicFileAttributes
-import io.github.ccch1mneyyy.dsh_app.compat.PosixFilePermissions
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.PosixFilePermissions
 import java.security.SecureRandom
 
 /**
@@ -57,10 +55,10 @@ class L2sMigration(
 
     private class Group(val stored: Path, val names: MutableList<Path> = ArrayList(), val chain: MutableSet<Path> = HashSet())
 
-    private val root = rootfs.canonicalFile.toCompatPath()
+    private val root = rootfs.canonicalFile.toPath()
     private val rootPath = root.toString()
     private val originalStore = root.resolve("root/.l2s")
-    private val store = relocatedStore?.toCompatPath()?.toAbsolutePath()?.normalize() ?: originalStore
+    private val store = relocatedStore?.toPath()?.toAbsolutePath()?.normalize() ?: originalStore
     private val random = SecureRandom()
     private val binds: Set<Path> = guestBinds.filter { it.startsWith("/") }
         .map { root.resolve(it.trimStart('/')).normalize() }
@@ -90,7 +88,7 @@ class L2sMigration(
         // file elsewhere (/sdcard, /storage) never becomes a fake link. Other unreadable
         // directories abort the walk: a name missed there would make its file look orphaned.
         var incompleteScan = false
-        val start = within?.toCompatPath()?.toAbsolutePath()?.normalize() ?: root
+        val start = within?.toPath()?.toAbsolutePath()?.normalize() ?: root
         Files.walkFileTree(start, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes) =
                 if (dir == store || dir in binds) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
@@ -278,7 +276,7 @@ class L2sMigration(
 
         /** Check only a missing store, before launch selection can mistake it for an empty one. */
         internal fun recoverStore(rootfs: File): String? {
-            val home = rootfs.canonicalFile.toCompatPath().resolve("root")
+            val home = rootfs.canonicalFile.toPath().resolve("root")
             val store = home.resolve(".l2s")
             if (!Files.isDirectory(home, LinkOption.NOFOLLOW_LINKS) || Files.exists(store, LinkOption.NOFOLLOW_LINKS)) return null
             val backups = Files.newDirectoryStream(home, ".l2s*").use { it.toList() }

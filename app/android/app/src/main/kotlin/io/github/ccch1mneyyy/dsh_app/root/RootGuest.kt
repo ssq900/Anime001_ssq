@@ -1,12 +1,10 @@
 package io.github.ccch1mneyyy.dsh_app.root
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import io.github.ccch1mneyyy.dsh_app.phone.Json
 import java.io.File
 import java.io.IOException
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.StandardCopyOption
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Writes/removes `/var/lib/dsh-app/root/bridge.json` (0600) inside the local rootfs.
@@ -42,7 +40,7 @@ object RootGuest {
     fun guestFile(rootfs: File, guestPath: String): File = File(rootfs, guestPath.removePrefix("/"))
 
     private fun realDir(dir: File): File {
-        if (Files.isSymbolicLink(dir.toCompatPath()) || (dir.exists() && !dir.isDirectory)) dir.delete()
+        if (Files.isSymbolicLink(dir.toPath()) || (dir.exists() && !dir.isDirectory)) dir.delete()
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("could not create ${dir.path}")
         restrict(dir, exec = true)
         return dir
@@ -64,7 +62,7 @@ object RootGuest {
             restrict(tmp, exec = false)
             tmp.writeText(text)
             if (!tmp.renameTo(file)) {
-                Files.move(tmp.toCompatPath(), file.toCompatPath(), StandardCopyOption.REPLACE_EXISTING)
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
         } finally {
             if (tmp.exists()) tmp.delete()

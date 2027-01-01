@@ -1,10 +1,8 @@
 package io.github.ccch1mneyyy.dsh_app.files.saf
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
 import java.io.FileNotFoundException
-import io.github.ccch1mneyyy.dsh_app.compat.FileAlreadyExistsException
+import java.nio.file.FileAlreadyExistsException
 import java.util.Locale
 
 /** Framework-free document callbacks. Every operation shares the runtime's admission gate. */
@@ -226,8 +224,8 @@ class SafDocuments(
     private fun entryId(entry: SafEntry): SafDocumentId = SafDocumentAccess.target(entry.id.scope, guestPath(entry.file))
 
     private fun guestPath(file: File): String {
-        val root = resolver.rootfs.toCompatPath()
-        val path = file.toCompatPath()
+        val root = resolver.rootfs.toPath()
+        val path = file.toPath()
         if (!path.startsWith(root)) throw SecurityException("Outside the guest root")
         return "/" + root.relativize(path).joinToString("/")
     }

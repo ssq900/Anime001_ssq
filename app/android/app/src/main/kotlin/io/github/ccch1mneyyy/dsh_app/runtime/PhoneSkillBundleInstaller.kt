@@ -1,19 +1,17 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import io.github.ccch1mneyyy.dsh_app.phone.Json
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillRoute
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneTaskTrace
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
-import io.github.ccch1mneyyy.dsh_app.compat.FileAlreadyExistsException
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS
-import io.github.ccch1mneyyy.dsh_app.compat.Path
-import io.github.ccch1mneyyy.dsh_app.compat.StandardOpenOption.CREATE_NEW
-import io.github.ccch1mneyyy.dsh_app.compat.StandardOpenOption.WRITE
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
 import java.security.MessageDigest
 
 /** New-only bundle publication on the existing rootfs worker. No runtime or execution grant.
@@ -81,9 +79,9 @@ internal object PhoneSkillBundleInstaller {
         var published = false
         try {
             if (!canStage()) return Result.Refused.STALE
-            val rootPath = root.canonicalFile.toCompatPath()
+            val rootPath = root.canonicalFile.toPath()
             val rawHome = rootPath.resolve("root/.dsh")
-            val home = rawHome.toFile().canonicalFile.toCompatPath()
+            val home = rawHome.toFile().canonicalFile.toPath()
             if (!home.startsWith(rootPath) || !Files.isDirectory(rawHome, NOFOLLOW_LINKS)) return Result.Refused.NO_HOME
             val skills = home.resolve("skills")
             try { Files.createDirectory(skills) } catch (_: FileAlreadyExistsException) {

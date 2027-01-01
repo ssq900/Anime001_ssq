@@ -10,9 +10,9 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import io.github.ccch1mneyyy.dsh_app.compat.FileAlreadyExistsException
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.Paths
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.nio.file.Paths
 
 /** Pins every guest ancestor before using a single child name. No guest path is reopened bare. */
 class OsSafPosix(rootfs: File) : SafPosix {

@@ -1,14 +1,12 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
 import java.io.RandomAccessFile
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption
-import io.github.ccch1mneyyy.dsh_app.compat.StandardCopyOption
-import io.github.ccch1mneyyy.dsh_app.compat.NoSuchFileException
-import io.github.ccch1mneyyy.dsh_app.compat.BasicFileAttributes
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.StandardCopyOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
 
 /** Explicit glibc loader launch; no ELF or user-profile mutation. Pure JVM/testable. */
 object DirectLaunch {
@@ -133,7 +131,7 @@ object DirectLaunch {
      * execution is compatible.
      */
     fun compatibilityReason(rootfs: File): String? = try {
-        val backing = File(rootfs, "root/.l2s").toCompatPath()
+        val backing = File(rootfs, "root/.l2s").toPath()
         val attributes = Files.readAttributes(backing, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
         if (!attributes.isDirectory) INCOMPATIBLE
         else Files.newDirectoryStream(backing).use { if (it.iterator().hasNext()) INCOMPATIBLE else null }
@@ -151,15 +149,15 @@ object DirectLaunch {
 
     private fun hasGeneratedConfig(rootfs: File): Boolean =
         listOf("opt", "opt/dsh-app", OWNED).all {
-            Files.isDirectory(File(rootfs, it).toCompatPath(), LinkOption.NOFOLLOW_LINKS)
-        } && Files.isRegularFile(File(rootfs, "$OWNED/config.json").toCompatPath(), LinkOption.NOFOLLOW_LINKS)
+            Files.isDirectory(File(rootfs, it).toPath(), LinkOption.NOFOLLOW_LINKS)
+        } && Files.isRegularFile(File(rootfs, "$OWNED/config.json").toPath(), LinkOption.NOFOLLOW_LINKS)
 
     private fun markerText(rootfs: File) = "v1\n${rootfs.canonicalPath}\n"
 
     private fun hasAliasMarker(rootfs: File, home: File = File(rootfs, "root")): Boolean = runCatching {
         val marker = File(home, ALIAS_MARKER)
-        Files.isDirectory(home.toCompatPath(), LinkOption.NOFOLLOW_LINKS) &&
-            Files.isRegularFile(marker.toCompatPath(), LinkOption.NOFOLLOW_LINKS) &&
+        Files.isDirectory(home.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+            Files.isRegularFile(marker.toPath(), LinkOption.NOFOLLOW_LINKS) &&
             marker.length() <= 4096 && marker.readText() == markerText(rootfs)
     }.getOrDefault(false)
 
@@ -169,8 +167,8 @@ object DirectLaunch {
     fun preservePhysicalAlias(rootfs: File, home: File = File(rootfs, "root"), retiredRootfs: File? = null) {
         if (!hasGeneratedConfig(rootfs) && retiredRootfs?.let(::hasGeneratedConfig) != true &&
             !hasAliasMarker(rootfs, home)) return
-        if (!home.exists() && !Files.isSymbolicLink(home.toCompatPath())) return
-        check(Files.isDirectory(home.toCompatPath(), LinkOption.NOFOLLOW_LINKS)) { "direct engine: cannot preserve paths through a symlinked home" }
+        if (!home.exists() && !Files.isSymbolicLink(home.toPath())) return
+        check(Files.isDirectory(home.toPath(), LinkOption.NOFOLLOW_LINKS)) { "direct engine: cannot preserve paths through a symlinked home" }
         write(File(home, ALIAS_MARKER), markerText(rootfs))
     }
 
@@ -273,7 +271,7 @@ object DirectLaunch {
         // These are App-owned generated files, never a user profile or configuration.
         for (relative in listOf("opt", "opt/dsh-app", OWNED, "$OWNED/bin")) {
             val dir = File(root, relative)
-            require(!Files.isSymbolicLink(dir.toCompatPath())) { "direct engine: generated directory is a symlink" }
+            require(!Files.isSymbolicLink(dir.toPath())) { "direct engine: generated directory is a symlink" }
             check(dir.isDirectory || dir.mkdir()) { "direct engine: cannot create $relative" }
         }
         val bin = File(owned, "bin").path
@@ -368,7 +366,7 @@ object DirectLaunch {
 
     private fun write(file: File, text: String, executable: Boolean = false) {
         val bytes = text.toByteArray(Charsets.UTF_8)
-        if (Files.isRegularFile(file.toCompatPath(), LinkOption.NOFOLLOW_LINKS) && file.readBytes().contentEquals(bytes)) {
+        if (Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS) && file.readBytes().contentEquals(bytes)) {
             if (executable) check(file.setExecutable(true, true))
             return
         }
@@ -378,7 +376,7 @@ object DirectLaunch {
             temp.setReadable(false, false); temp.setWritable(false, false)
             check(temp.setReadable(true, true) && temp.setWritable(true, true))
             if (executable) check(temp.setExecutable(true, true))
-            Files.move(temp.toCompatPath(), file.toCompatPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } finally { temp.delete() }
     }
 

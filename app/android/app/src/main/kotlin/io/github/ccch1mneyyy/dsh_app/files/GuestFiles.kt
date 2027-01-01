@@ -1,13 +1,11 @@
 package io.github.ccch1mneyyy.dsh_app.files
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import android.content.Context
 import io.github.ccch1mneyyy.dsh_app.runtime.PhoneStorage
 import io.github.ccch1mneyyy.dsh_app.runtime.TawcrootLinks
 import java.io.File
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption
+import java.nio.file.Files
+import java.nio.file.LinkOption
 
 /**
  * Where a path of the local Linux environment lives on Android.
@@ -45,7 +43,7 @@ object GuestFiles {
             }
             resolved += segment
             val host = hostOf(rootfs, resolved, phoneRoot)
-            val nio = host.toCompatPath()
+            val nio = host.toPath()
             if (!Files.isSymbolicLink(nio)) continue
             if (++links > MAX_LINKS) return null
             var target = try { Files.readSymbolicLink(nio).toString() } catch (_: Exception) { return null }
@@ -55,11 +53,11 @@ object GuestFiles {
                 val token = target.removePrefix(TawcrootLinks.PREFIX)
                 if (!Regex("[0-9]+(-[0-9]+)?").matches(token)) return null
                 val obj = File(TawcrootLinks.storeOf(rootfs), "link/$token")
-                if (Files.isSymbolicLink(obj.toCompatPath())) {
+                if (Files.isSymbolicLink(obj.toPath())) {
                     // A hard-linked symlink still resolves from its guest name's parent.
-                    target = try { Files.readSymbolicLink(obj.toCompatPath()).toString() } catch (_: Exception) { return null }
+                    target = try { Files.readSymbolicLink(obj.toPath()).toString() } catch (_: Exception) { return null }
                 } else {
-                    return obj.takeIf { pending.isEmpty() && Files.isRegularFile(it.toCompatPath(), LinkOption.NOFOLLOW_LINKS) && it.canRead() }
+                    return obj.takeIf { pending.isEmpty() && Files.isRegularFile(it.toPath(), LinkOption.NOFOLLOW_LINKS) && it.canRead() }
                 }
             }
             resolved.removeAt(resolved.size - 1)
@@ -78,7 +76,7 @@ object GuestFiles {
             segments(target).reversed().forEach { pending.addFirst(it) }
         }
         val file = hostOf(rootfs, resolved, phoneRoot)
-        return file.takeIf { Files.isRegularFile(it.toCompatPath(), LinkOption.NOFOLLOW_LINKS) && it.canRead() }
+        return file.takeIf { Files.isRegularFile(it.toPath(), LinkOption.NOFOLLOW_LINKS) && it.canRead() }
     }
 
     /** Host path of resolved guest [segments] (no symlinks left to follow in them). */

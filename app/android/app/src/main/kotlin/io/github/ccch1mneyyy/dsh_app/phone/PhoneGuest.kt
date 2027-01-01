@@ -1,11 +1,9 @@
 package io.github.ccch1mneyyy.dsh_app.phone
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
 import java.io.IOException
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.StandardCopyOption
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * The DSH side of phone control, written into the rootfs by the app at every engine start
@@ -152,7 +150,7 @@ export function apply(ctx) {
     }
 
     private fun writeIfChanged(file: File, text: String) {
-        if (!Files.isSymbolicLink(file.toCompatPath()) && file.isFile && runCatching { file.readText() }.getOrNull() == text) return
+        if (!Files.isSymbolicLink(file.toPath()) && file.isFile && runCatching { file.readText() }.getOrNull() == text) return
         writeAtomic(file, text, ownerOnly = false)
     }
 
@@ -189,7 +187,7 @@ export function apply(ctx) {
     fun guestFile(rootfs: File, guestPath: String): File = File(rootfs, guestPath.removePrefix("/"))
 
     private fun realDir(dir: File, ownerOnly: Boolean): File {
-        if (Files.isSymbolicLink(dir.toCompatPath()) || (dir.exists() && !dir.isDirectory)) dir.delete()
+        if (Files.isSymbolicLink(dir.toPath()) || (dir.exists() && !dir.isDirectory)) dir.delete()
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("could not create ${dir.path}")
         if (ownerOnly) restrict(dir, exec = true)
         return dir
@@ -212,7 +210,7 @@ export function apply(ctx) {
             if (ownerOnly) restrict(tmp, exec = false) else tmp.setReadable(true, false)
             tmp.writeText(text)
             if (!tmp.renameTo(file)) {
-                Files.move(tmp.toCompatPath(), file.toCompatPath(), StandardCopyOption.REPLACE_EXISTING)
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
         } finally {
             if (tmp.exists()) tmp.delete()

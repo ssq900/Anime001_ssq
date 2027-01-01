@@ -1,22 +1,20 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import io.github.ccch1mneyyy.dsh_app.compat.FileAlreadyExistsException
-import io.github.ccch1mneyyy.dsh_app.compat.FileVisitResult
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption
-import io.github.ccch1mneyyy.dsh_app.compat.NoSuchFileException
-import io.github.ccch1mneyyy.dsh_app.compat.NotLinkException
-import io.github.ccch1mneyyy.dsh_app.compat.Path
-import io.github.ccch1mneyyy.dsh_app.compat.SimpleFileVisitor
-import io.github.ccch1mneyyy.dsh_app.compat.StandardCopyOption
-import io.github.ccch1mneyyy.dsh_app.compat.BasicFileAttributes
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.NotLinkException
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.SecureRandom
 
 /**
@@ -52,8 +50,8 @@ class TawcrootLinks(
         data class NotEnoughSpace(val need: Long, val free: Long) : Result()
     }
 
-    private val root = rootfs.canonicalFile.toCompatPath()
-    private val store = storeOf(rootfs).toCompatPath()
+    private val root = rootfs.canonicalFile.toPath()
+    private val store = storeOf(rootfs).toPath()
     private val objects = store.resolve("link")
     private val random = SecureRandom()
 
@@ -244,7 +242,7 @@ class TawcrootLinks(
 
         /** Whether tawcroot ever stored a linked file for this rootfs. */
         fun pending(rootfs: File): Boolean = try {
-            val store = storeOf(rootfs).toCompatPath()
+            val store = storeOf(rootfs).toPath()
             val dir = store.resolve("link")
             Files.exists(store.resolve("intent"), LinkOption.NOFOLLOW_LINKS) ||
                 (Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS) && Files.newDirectoryStream(dir).use { it.iterator().hasNext() })

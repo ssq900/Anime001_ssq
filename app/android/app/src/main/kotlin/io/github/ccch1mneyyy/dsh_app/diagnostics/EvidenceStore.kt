@@ -1,13 +1,11 @@
 package io.github.ccch1mneyyy.dsh_app.diagnostics
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import org.json.JSONArray
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.StandardCopyOption
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** Content-free records only. Both disk reads and retained JSON have hard byte limits. */
 internal class EvidenceStore(private val directory: File) {
@@ -43,7 +41,7 @@ internal class EvidenceStore(private val directory: File) {
         val target = file(kind)
         val temporary = File(directory, "$kind.tmp")
         FileOutputStream(temporary).use { it.write(bytes); it.fd.sync() }
-        Files.move(temporary.toCompatPath(), target.toCompatPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 
     private fun file(kind: String): File {

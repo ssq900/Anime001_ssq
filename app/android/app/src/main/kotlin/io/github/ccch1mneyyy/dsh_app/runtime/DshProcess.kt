@@ -1,7 +1,5 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import android.content.Context
 import android.os.Process as AndroidProcess
 import android.system.ErrnoException
@@ -14,8 +12,8 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.NoSuchFileException
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -126,7 +124,7 @@ class DshProcess(
         if (!cleanup.complete) listener.onLog("[dsh-app] starting with incomplete process observation; no captured runtime identities remain", "system")
         val pidFile = File(rootfs, "tmp/dsh-web.pid")
         pidFile.delete() // also removes a stale/dangling symlink; never reuse a previous run's PID
-        check(!io.github.ccch1mneyyy.dsh_app.compat.Files.exists(pidFile.toCompatPath(), io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS)) { "cannot remove stale runtime pid file" }
+        check(!java.nio.file.Files.exists(pidFile.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "cannot remove stale runtime pid file" }
         port = pickPort()
         val tmp = File(context.cacheDir, "proot-tmp").apply { mkdirs() }
         if (cleanup.canPruneTemp) {
@@ -510,7 +508,7 @@ class DshProcess(
                 else -> throw error
             }
         } catch (_: NoSuchFileException) { null }
-        private fun text(pid: Int, name: String): String = Files.readAllBytes(File("/proc/$pid/$name").toCompatPath()).toString(Charsets.UTF_8)
+        private fun text(pid: Int, name: String): String = Files.readAllBytes(File("/proc/$pid/$name").toPath()).toString(Charsets.UTF_8)
         override fun stat(pid: Int): String = text(pid, "stat")
         override fun command(pid: Int): String = text(pid, "cmdline")
         override fun environment(pid: Int): String = text(pid, "environ")

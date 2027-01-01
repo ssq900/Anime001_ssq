@@ -1,11 +1,9 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import io.github.ccch1mneyyy.dsh_app.files.GuestFiles
 import java.io.File
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.security.MessageDigest
 import org.json.JSONObject
 
@@ -16,16 +14,16 @@ internal fun checkLegacyRootfs(base: File, onLog: (String) -> Unit = {}): File? 
         throw RuntimeUpgradeBlocked("legacy_interrupted")
     }
     val rootfs = File(base, "rootfs")
-    if (Files.isSymbolicLink(rootfs.toCompatPath())) interrupted("rootfs is a symbolic link")
-    if (!Files.notExists(File(base, "home.carry").toCompatPath(), NOFOLLOW_LINKS)) interrupted("home.carry present or unreadable")
+    if (Files.isSymbolicLink(rootfs.toPath())) interrupted("rootfs is a symbolic link")
+    if (!Files.notExists(File(base, "home.carry").toPath(), NOFOLLOW_LINKS)) interrupted("home.carry present or unreadable")
     val retired = File(base, "rootfs.old")
-    if (Files.notExists(retired.toCompatPath(), NOFOLLOW_LINKS)) return null
-    if (!Files.isDirectory(retired.toCompatPath(), NOFOLLOW_LINKS) || !rootfs.isDirectory) {
+    if (Files.notExists(retired.toPath(), NOFOLLOW_LINKS)) return null
+    if (!Files.isDirectory(retired.toPath(), NOFOLLOW_LINKS) || !rootfs.isDirectory) {
         interrupted("rootfs.old without a complete rootfs pair")
     }
     // Legacy activation published its marker after restoring home and syncing, before deleting rootfs.old.
     val marker = File(base, "rootfs.version")
-    val committed = if (Files.isRegularFile(marker.toCompatPath(), NOFOLLOW_LINKS)) runCatching { marker.readText() }.getOrNull() else null
+    val committed = if (Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS)) runCatching { marker.readText() }.getOrNull() else null
     if (committed.isNullOrEmpty()) interrupted("rootfs.old with missing or unreadable rootfs.version")
     if (committed != readRuntimeInfo(rootfs).optString("runtimeVersion")) {
         interrupted("rootfs.old with rootfs.version different from rootfs metadata")
@@ -85,7 +83,7 @@ internal fun checkLayeredFirstInstall(tree: File, raw: JSONObject, version: Stri
         throw RuntimeUpgradeBlocked("base")
     }
     val pythonMatches = if (base.python3Sha256 != null) matchesPython(tree, base.python3Sha256)
-        else !Files.exists(File(tree, "opt/python/bin/python3").toCompatPath(), io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS)
+        else !Files.exists(File(tree, "opt/python/bin/python3").toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
     if (!pythonMatches) throw RuntimeUpgradeBlocked("base")
 }
 

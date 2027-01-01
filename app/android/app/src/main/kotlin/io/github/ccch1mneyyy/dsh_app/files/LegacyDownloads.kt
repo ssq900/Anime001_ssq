@@ -1,13 +1,11 @@
 package io.github.ccch1mneyyy.dsh_app.files
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
 import java.io.InputStream
-import io.github.ccch1mneyyy.dsh_app.compat.FileAlreadyExistsException
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.StandardOpenOption.CREATE_NEW
-import io.github.ccch1mneyyy.dsh_app.compat.StandardOpenOption.WRITE
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
 
 /** Legacy Downloads: reserve the name and write through the same exclusive open.
  * The caller owns [source]; [name] has already passed FilesPlugin.safeName.
@@ -19,7 +17,7 @@ internal object LegacyDownloads {
         while (true) {
             val target = File(directory, if (number == 1) initialName else boundedName(initialName, " ($number)"))
             val output = try {
-                Files.newOutputStream(target.toCompatPath(), CREATE_NEW, WRITE)
+                Files.newOutputStream(target.toPath(), CREATE_NEW, WRITE)
             } catch (_: FileAlreadyExistsException) {
                 number++
                 continue
@@ -31,7 +29,7 @@ internal object LegacyDownloads {
                 return target
             } catch (error: Throwable) {
                 try {
-                    Files.deleteIfExists(target.toCompatPath())
+                    Files.deleteIfExists(target.toPath())
                 } catch (cleanup: Throwable) {
                     if (cleanup !== error) error.addSuppressed(cleanup)
                 }

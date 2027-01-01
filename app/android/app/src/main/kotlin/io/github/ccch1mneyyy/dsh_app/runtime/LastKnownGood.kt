@@ -1,12 +1,10 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import io.github.ccch1mneyyy.dsh_app.compat.FileAlreadyExistsException
-import io.github.ccch1mneyyy.dsh_app.compat.Files
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
 
 /** Enabled bundles, installed packages and settings layer of the main profile at one moment. */
 data class ProfileSnapshot(
@@ -203,7 +201,7 @@ object LastKnownGood {
                 val patchFile = File(dir, "cordis.patch.yml")
                 profileSource(rootfs, "cordis.patch.yml")?.copyTo(File(dir, "cordis.patch.yml.bak-$stamp"), overwrite = true)
                 val text = lkg.patch
-                if (text != null) SafeMode.writeAtomic(patchFile, text) else Files.deleteIfExists(patchFile.toCompatPath())
+                if (text != null) SafeMode.writeAtomic(patchFile, text) else Files.deleteIfExists(patchFile.toPath())
             }
             plan
         }
@@ -296,7 +294,7 @@ object LastKnownGood {
             owner.writeText("${pid()}\n")
             while (true) {
                 try {
-                    Files.createSymbolicLink(lock.toCompatPath(), owner.toCompatPath().fileName)
+                    Files.createSymbolicLink(lock.toPath(), owner.toPath().fileName)
                     published = true
                     break
                 } catch (_: FileAlreadyExistsException) {

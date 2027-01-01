@@ -1,7 +1,5 @@
 package io.github.ccch1mneyyy.dsh_app.files.saf
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
 import java.io.FileNotFoundException
 
@@ -23,7 +21,7 @@ class SafPathResolver(
     val posix: SafPosix = NioSafPosix(),
     private val maxLinks: Int = 40,
 ) {
-    val rootfs: File = rootfs.absoluteFile.toCompatPath().normalize().toFile()
+    val rootfs: File = rootfs.absoluteFile.toPath().normalize().toFile()
     private val workspace = File(this.rootfs, "root/workspace")
     private val l2s = File(this.rootfs, "root/.l2s")
     private val tawc = File(this.rootfs.parentFile, "tawcroot")
@@ -65,15 +63,15 @@ class SafPathResolver(
             val parentFile = resolve(parent)
             if (parentFile.stat.kind != SafNodeKind.DIRECTORY) return false
             val childEntry = entry(child)
-            val childPath = childEntry.file.toCompatPath()
-            val root = parentFile.file.toCompatPath()
+            val childPath = childEntry.file.toPath()
+            val root = parentFile.file.toPath()
             if (childPath == root || !childPath.startsWith(root)) return false
             val target = try { resolve(child) } catch (_: FileNotFoundException) {
                 // A dangling leaf can be deleted without granting access to a missing target.
                 return childEntry.stat?.kind == SafNodeKind.SYMLINK
             }
             // The first pool name is the COW anchor; later guest hops can name another object.
-            val targetPath = if (target.poolObject) host(guestSegments(target.guestPath)).toCompatPath() else target.file.toCompatPath()
+            val targetPath = if (target.poolObject) host(guestSegments(target.guestPath)).toPath() else target.file.toPath()
             targetPath != root && targetPath.startsWith(root)
         } catch (_: SecurityException) { false } catch (_: FileNotFoundException) { false }
     }

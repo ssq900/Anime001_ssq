@@ -1,7 +1,5 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import io.github.ccch1mneyyy.dsh_app.phone.Json
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillRoute
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneTaskTrace
@@ -12,10 +10,10 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS
-import io.github.ccch1mneyyy.dsh_app.compat.Path
-import io.github.ccch1mneyyy.dsh_app.compat.StandardOpenOption.READ
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.READ
 import java.security.MessageDigest
 
 /** Fixed local bundle reader for the existing rootfs worker, not an execution grant.
@@ -43,9 +41,9 @@ internal object PhoneSkillBundleReader {
         descriptors: Map<String, PhoneSkillRoute.Descriptor>): Read {
         if (!NAME.matches(name)) return Read.Rejected(Reason.NAME)
         return try {
-            val rootPath = root.canonicalFile.toCompatPath()
+            val rootPath = root.canonicalFile.toPath()
             val rawHome = rootPath.resolve("root/.dsh")
-            val home = rawHome.toFile().canonicalFile.toCompatPath()
+            val home = rawHome.toFile().canonicalFile.toPath()
             if (!home.startsWith(rootPath) || !Files.isDirectory(rawHome, NOFOLLOW_LINKS)) {
                 return Read.Rejected(Reason.PATH)
             }

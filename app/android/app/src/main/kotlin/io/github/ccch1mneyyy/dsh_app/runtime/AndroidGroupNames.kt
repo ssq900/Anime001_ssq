@@ -1,16 +1,14 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS
-import io.github.ccch1mneyyy.dsh_app.compat.NoSuchFileException
-import io.github.ccch1mneyyy.dsh_app.compat.BasicFileAttributes
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
 
 internal data class GroupNamesResult(val added: Int, val skipped: String? = null)
 
@@ -33,7 +31,7 @@ internal fun appendAndroidGroupNames(staging: File, statusText: String?): GroupN
     val group = File(staging, "etc/group")
     val prepared = try {
         fun attributes(file: File) = Files.readAttributes(
-            file.toCompatPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+            file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
         fun readRegular(file: File): ByteArray {
             if (!attributes(file).isRegularFile) throw IOException("not a regular file")
             return file.readBytes()

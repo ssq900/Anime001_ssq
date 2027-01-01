@@ -1,17 +1,15 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillDraft
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
-import io.github.ccch1mneyyy.dsh_app.compat.FileAlreadyExistsException
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS
-import io.github.ccch1mneyyy.dsh_app.compat.Path
-import io.github.ccch1mneyyy.dsh_app.compat.StandardOpenOption.CREATE_NEW
-import io.github.ccch1mneyyy.dsh_app.compat.StandardOpenOption.WRITE
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
 
 /** One explicit save of a rendered, immutable local draft. Never accepts Markdown from Flutter. */
 internal class PhoneSkillWrite(val document: PhoneSkillDraft.Ready,
@@ -87,8 +85,8 @@ internal object PhoneSkillInstaller {
         var published = false
         try {
             if (!canStage()) return PhoneSkillInstallResult.Refused.STALE
-            val rootPath = root.canonicalFile.toCompatPath()
-            val home = File(root, "root/.dsh").canonicalFile.toCompatPath()
+            val rootPath = root.canonicalFile.toPath()
+            val home = File(root, "root/.dsh").canonicalFile.toPath()
             if (!home.startsWith(rootPath) || !Files.isDirectory(home)) return PhoneSkillInstallResult.Refused.NO_HOME
             val skills = home.resolve("skills")
             try { Files.createDirectory(skills) } catch (_: FileAlreadyExistsException) {

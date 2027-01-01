@@ -1,7 +1,5 @@
 package io.github.ccch1mneyyy.dsh_app.files
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -32,9 +30,9 @@ import io.github.ccch1mneyyy.dsh_app.runtime.PhoneStorage
 import io.github.ccch1mneyyy.dsh_app.share.ShareActivity
 import java.io.File
 import java.io.IOException
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.StandardCopyOption.ATOMIC_MOVE
-import io.github.ccch1mneyyy.dsh_app.compat.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 import kotlin.concurrent.thread
 
@@ -472,7 +470,7 @@ class FilesPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
             try {
                 copy(source, temporary)
                 // An older URI stays readable until its complete replacement is ready.
-                Files.move(temporary.toCompatPath(), target.toCompatPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+                Files.move(temporary.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
                 return target
             } finally {
                 temporary.delete()

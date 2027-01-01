@@ -1,9 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.links
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
-import io.github.ccch1mneyyy.dsh_app.compat.Files
+import java.nio.file.Files
 
 /** Protects only copies still in progress; completed arrivals retain the existing cache policy. */
 internal object LinkCopySlots {
@@ -17,7 +15,7 @@ internal object LinkCopySlots {
                 if (candidate !in active) candidate.deleteRecursively()
             }
             // Creation and registration share the prune lock: no unprotected visible new slot.
-            Files.createTempDirectory(root.toCompatPath(), "arrival-").toFile().also { active += it }
+            Files.createTempDirectory(root.toPath(), "arrival-").toFile().also { active += it }
         }
         try {
             return copy(slot) // Provider I/O must not block other arrivals' admission or copies.

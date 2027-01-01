@@ -1,10 +1,8 @@
 package io.github.ccch1mneyyy.dsh_app.share
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 /** File names for shared items (pure: unit-tested on the JVM). */
 internal object ShareNames {
@@ -12,7 +10,7 @@ internal object ShareNames {
     fun pruneSlots(dir: File, keep: Int) {
         val slotName = Regex("[0-9a-z]+-[0-9]+")
         val slots = dir.listFiles()?.filter {
-            slotName.matches(it.name) && Files.isDirectory(it.toCompatPath(), NOFOLLOW_LINKS)
+            slotName.matches(it.name) && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS)
         }?.sortedByDescending { it.lastModified() } ?: return
         for (old in slots.drop(keep)) old.deleteRecursively()
     }

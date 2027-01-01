@@ -1,7 +1,5 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import android.content.Context
 import android.content.res.AssetManager
 import java.io.EOFException
@@ -9,8 +7,8 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.nio.channels.FileChannel
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.StandardOpenOption
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.util.zip.ZipException
 import org.json.JSONObject
@@ -50,7 +48,7 @@ class RuntimeInstaller(
 
     fun installedVersion(): String? =
         if (!engineUpgrade.isPending() && rootfs.isDirectory &&
-            Files.isRegularFile(versionFile.toCompatPath(), io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS)) {
+            Files.isRegularFile(versionFile.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             versionFile.readText().trim().ifEmpty { null }
         } else null
 
@@ -78,7 +76,7 @@ class RuntimeInstaller(
         if (recoveredVersion == manifest.runtimeVersion) return
         if (resumeRootfsInstall(baseDir, manifest.runtimeVersion, manifest.abi, manifest.raw,
                 keepDir, dropKept, sync)) return
-        val archives = manifest.archivesForInstall(Files.exists(rootfs.toCompatPath(), io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS))
+        val archives = manifest.archivesForInstall(Files.exists(rootfs.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
         checkRuntimeInstallSpace(requiredRuntimeInstallSpace(archives), context.filesDir.usableSpace)
         staging.mkdirs()
 
@@ -254,7 +252,7 @@ internal fun activateRuntimeUpdate(
     onLog: (String) -> Unit = {},
 ) {
     val rootfs = File(base, "rootfs")
-    if (Files.exists(rootfs.toCompatPath(), io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS)) {
+    if (Files.exists(rootfs.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
         val spec = checkEngineCompatibility(base, raw, version, abi, onLog = onLog)
         // Finish an interrupted first install before the engine journal can mark it ready.
         if (keep != null && !File(base, "rootfs.version").present()) restoreKept(keep, rootfs, dropKept)
@@ -316,7 +314,7 @@ internal fun activateRootfs(
     val home = File(rootfs, "root")
     val versionFile = File(base, "rootfs.version")
     // A retry may install the same version. Retire its ready marker before replacing any tree.
-    if (Files.deleteIfExists(versionFile.toCompatPath())) syncDirectory(base)
+    if (Files.deleteIfExists(versionFile.toPath())) syncDirectory(base)
     // /opt is replaced below. Remember old direct use with the carried home so
     // saved physical cwd paths remain readable after upgrading in PRoot mode.
     DirectLaunch.preservePhysicalAlias(rootfs, if (carry.exists()) carry else home, retired)
@@ -350,7 +348,7 @@ private fun finishRootfsInstall(
 }
 
 internal fun syncDirectory(directory: File) {
-    FileChannel.open(directory.toCompatPath(), StandardOpenOption.READ).use { it.force(true) }
+    FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
 }
 
 /** What 「重置运行环境」 can keep of the user's /root (paths under the rootfs). */

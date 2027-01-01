@@ -5,8 +5,6 @@
 // rewritten as Chinese instructions for a ```dsh-ui fenced block in a phone chat.
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import android.content.Context
 import android.net.ConnectivityManager
 import android.system.ErrnoException
@@ -17,9 +15,9 @@ import java.io.File
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption
-import io.github.ccch1mneyyy.dsh_app.compat.Path
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
 
 /** Small files inside the rootfs that must reflect the device before each start. */
 object GuestSetup {
@@ -182,7 +180,7 @@ object GuestSetup {
                 rootfs, "/root/.dsh/AGENTS.md", phoneRoot = PhoneStorage.GUEST_PATH,
             )
             val existing = source?.readText()
-            if (Files.exists(file.toCompatPath(), LinkOption.NOFOLLOW_LINKS) &&
+            if (Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS) &&
                 existing?.startsWith(AGENTS_MARKER) != true) return
             val english = nativeLocale == "en"
             val instructions = if (english) AGENTS_MD_EN else AGENTS_MD
@@ -230,10 +228,10 @@ object GuestSetup {
 
     private fun agentsWriteTarget(rootfs: File, file: File): File {
         val pool = File(rootfs, "root/.l2s")
-        if (!Files.isDirectory(pool.toCompatPath(), LinkOption.NOFOLLOW_LINKS)) return file.canonicalFile
-        val directory = pool.canonicalFile.toCompatPath()
+        if (!Files.isDirectory(pool.toPath(), LinkOption.NOFOLLOW_LINKS)) return file.canonicalFile
+        val directory = pool.canonicalFile.toPath()
         fun entry(path: Path): Path =
-            path.parent?.toFile()?.canonicalFile?.toCompatPath()?.resolve(path.fileName) ?: path
+            path.parent?.toFile()?.canonicalFile?.toPath()?.resolve(path.fileName) ?: path
         fun target(path: Path, value: Path): Path = entry(path.resolveSibling(value))
         fun completePool(first: Path): Boolean {
             var current = first
@@ -245,7 +243,7 @@ object GuestSetup {
             }
             return false
         }
-        var current = entry(file.toCompatPath().toAbsolutePath())
+        var current = entry(file.toPath().toAbsolutePath())
         repeat(MAX_LINKS) {
             if (current.startsWith(directory)) throw IOException("Cannot replace a shared PRoot object")
             if (!Files.isSymbolicLink(current)) return file.canonicalFile

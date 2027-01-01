@@ -1,12 +1,10 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import android.content.Context
 import java.io.File
 import java.io.IOException
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption
+import java.nio.file.Files
+import java.nio.file.LinkOption
 
 /**
  * Subscription sign-in (ChatGPT, Claude) for the local engine. DSH 0.2.1 carries both flows in its
@@ -59,7 +57,7 @@ object AppAuthGuest {
         val patch = file(rootfs)
         return try {
             val dir = File(rootfs, GUEST_DIR.removePrefix("/"))
-            if (Files.isSymbolicLink(dir.toCompatPath()) || (dir.exists() && !dir.isDirectory)) dir.delete()
+            if (Files.isSymbolicLink(dir.toPath()) || (dir.exists() && !dir.isDirectory)) dir.delete()
             if (!dir.isDirectory && !dir.mkdirs()) throw IOException("could not create ${dir.path}")
             for (name in MODULES) {
                 val bytes = context.assets.open("$ASSET_DIR/$name").use { it.readBytes() }
@@ -80,7 +78,7 @@ object AppAuthGuest {
             throw IOException("SIWC assets are incomplete")
         }
         val dir = File(rootfs, "${GUEST_DIR.removePrefix("/")}/siwc")
-        if (!Files.isDirectory(dir.toCompatPath(), LinkOption.NOFOLLOW_LINKS) && !dir.mkdir()) {
+        if (!Files.isDirectory(dir.toPath(), LinkOption.NOFOLLOW_LINKS) && !dir.mkdir()) {
             throw IOException("could not create SIWC asset directory")
         }
         for (name in modules) {
@@ -94,7 +92,7 @@ object AppAuthGuest {
 
     /** Sibling temp file renamed over [target]; only a regular file is compared (never a link or FIFO). */
     private fun writeIfChanged(target: File, bytes: ByteArray) {
-        if (Files.isRegularFile(target.toCompatPath(), LinkOption.NOFOLLOW_LINKS) && target.readBytes().contentEquals(bytes)) return
+        if (Files.isRegularFile(target.toPath(), LinkOption.NOFOLLOW_LINKS) && target.readBytes().contentEquals(bytes)) return
         val tmp = File(target.parentFile, ".${target.name}.dsh-app-${System.nanoTime()}.tmp")
         try {
             tmp.writeBytes(bytes)

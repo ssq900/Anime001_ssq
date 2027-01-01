@@ -1,16 +1,14 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import io.github.ccch1mneyyy.dsh_app.files.GuestFiles
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption
-import io.github.ccch1mneyyy.dsh_app.compat.StandardCopyOption
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.StandardCopyOption
 
 /** A Flutter engine attachment, independent of Activity detach/reattach. */
 internal class ManagedSkillOwner {
@@ -166,21 +164,21 @@ internal object ManagedSkillInstaller {
             val home = File(root, "root/.dsh")
             if (!home.isDirectory) return ManagedSkillOutcome("noHome")
             val dir = File(home, "skills/${request.name}")
-            val rootPath = root.canonicalFile.toCompatPath()
-            val dirPath = dir.canonicalFile.toCompatPath()
+            val rootPath = root.canonicalFile.toPath()
+            val dirPath = dir.canonicalFile.toPath()
             // Fail closed for an escaped managed directory/file. This is not a sandbox against
             // another writer changing symlinks concurrently; rootfs swaps are serialized above.
             if (!dirPath.startsWith(rootPath)) return ManagedSkillOutcome("userOwned")
             for (path in bytes.keys) {
                 val file = File(dir, path)
-                if (!file.parentFile!!.canonicalFile.toCompatPath().startsWith(dirPath) ||
-                    (!file.canonicalFile.toCompatPath().startsWith(dirPath) && !l2sFile(root, file)) ||
-                    !File(dir, "$path.dsh-go-tmp").canonicalFile.toCompatPath().startsWith(dirPath)) {
+                if (!file.parentFile!!.canonicalFile.toPath().startsWith(dirPath) ||
+                    (!file.canonicalFile.toPath().startsWith(dirPath) && !l2sFile(root, file)) ||
+                    !File(dir, "$path.dsh-go-tmp").canonicalFile.toPath().startsWith(dirPath)) {
                     return ManagedSkillOutcome("userOwned")
                 }
             }
             val skill = File(dir, "SKILL.md")
-            val existed = Files.exists(skill.toCompatPath(), LinkOption.NOFOLLOW_LINKS)
+            val existed = Files.exists(skill.toPath(), LinkOption.NOFOLLOW_LINKS)
             if (existed && readText(root, skill, ManagedSkillRequest.MAX_FILE_BYTES)?.let(::managed) != true) {
                 return ManagedSkillOutcome("userOwned")
             }
@@ -201,7 +199,7 @@ internal object ManagedSkillInstaller {
                     checkCurrent()
                     FileOutputStream(tmp).use { stream -> stream.write(data); stream.fd.sync() }
                     checkCurrent()
-                    Files.move(tmp.toCompatPath(), file.toCompatPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                    Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                     changed = true
                 } finally {
                     // A failed/retired stage must not poison the next run's managed install.
@@ -220,14 +218,14 @@ internal object ManagedSkillInstaller {
     /** A complete PRoot pool chain is readable; publication still replaces the guest name. */
     private fun l2sFile(root: File, file: File): Boolean {
         val pool = File(root, "root/.l2s")
-        if (!Files.isDirectory(pool.toCompatPath(), LinkOption.NOFOLLOW_LINKS)) return false
-        val directory = pool.canonicalFile.toCompatPath()
-        if (!directory.startsWith(root.canonicalFile.toCompatPath())) return false
-        var entry = file.toCompatPath()
+        if (!Files.isDirectory(pool.toPath(), LinkOption.NOFOLLOW_LINKS)) return false
+        val directory = pool.canonicalFile.toPath()
+        if (!directory.startsWith(root.canonicalFile.toPath())) return false
+        var entry = file.toPath()
         repeat(MAX_LINKS) {
             if (!Files.isSymbolicLink(entry)) return false
             val target = entry.resolveSibling(Files.readSymbolicLink(entry))
-            val parent = target.parent?.toFile()?.canonicalFile?.toCompatPath() ?: return false
+            val parent = target.parent?.toFile()?.canonicalFile?.toPath() ?: return false
             entry = parent.resolve(target.fileName)
             if (entry.parent != directory) return false
             if (Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) return true

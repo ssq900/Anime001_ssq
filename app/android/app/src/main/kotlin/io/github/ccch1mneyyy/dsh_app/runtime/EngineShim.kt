@@ -1,12 +1,10 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS
-import io.github.ccch1mneyyy.dsh_app.compat.Paths
-import io.github.ccch1mneyyy.dsh_app.compat.PosixFilePermission.OWNER_EXECUTE
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Paths
+import java.nio.file.attribute.PosixFilePermission.OWNER_EXECUTE
 import java.security.MessageDigest
 
 /** A missing execute bit on the bundled wrapper breaks both normal and safe starts. */
@@ -17,7 +15,7 @@ internal fun restoreEngineShimMode(rootfs: File, expectedSha256: String?): Boole
     if (!shim.isFile || shim.canonicalFile != File(rootfs.canonicalFile, path)) return false
 
     // canExecute() can also reflect a mount policy. Only fix a missing mode bit.
-    if (OWNER_EXECUTE in Files.getPosixFilePermissions(shim.toCompatPath())) return false
+    if (OWNER_EXECUTE in Files.getPosixFilePermissions(shim.toPath())) return false
     val hash = MessageDigest.getInstance("SHA-256")
     shim.inputStream().use { input ->
         val buffer = ByteArray(8192)
@@ -33,7 +31,7 @@ internal fun restoreEngineShimMode(rootfs: File, expectedSha256: String?): Boole
 
 /** Engine upgrades preserve Ubuntu's system files, including a missing /bin/sh. */
 internal fun restoreMissingGuestShell(rootfs: File): Boolean {
-    val root = rootfs.toCompatPath()
+    val root = rootfs.toPath()
     val commands = root.resolve("usr/bin")
     val shell = commands.resolve("sh")
     if (!Files.notExists(shell, NOFOLLOW_LINKS)) return false

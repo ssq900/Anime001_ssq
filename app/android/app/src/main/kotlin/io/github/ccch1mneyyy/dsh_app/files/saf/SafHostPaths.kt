@@ -1,7 +1,5 @@
 package io.github.ccch1mneyyy.dsh_app.files.saf
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
 
 internal enum class SafHostAccess { METADATA, READ, LIST, WRITE }
@@ -9,17 +7,17 @@ internal data class SafHostPath(val segments: List<String>, val pool: Boolean)
 
 /** Host paths accepted by the native adapter, relative to the trusted app files directory. */
 internal class SafHostPaths(rootfs: File) {
-    val rootfs: File = rootfs.absoluteFile.toCompatPath().normalize().toFile()
+    val rootfs: File = rootfs.absoluteFile.toPath().normalize().toFile()
     val base: File = this.rootfs.parentFile.parentFile
-    private val root = this.rootfs.toCompatPath()
-    private val tawc = File(this.rootfs.parentFile, "tawcroot").toCompatPath()
+    private val root = this.rootfs.toPath()
+    private val tawc = File(this.rootfs.parentFile, "tawcroot").toPath()
 
     init {
         require(this.rootfs.name == "rootfs" && this.rootfs.parentFile.name == "runtime") { "Invalid runtime root" }
     }
 
     fun plan(file: File, access: SafHostAccess): SafHostPath {
-        val path = file.absoluteFile.toCompatPath()
+        val path = file.absoluteFile.toPath()
         if (path != path.normalize()) throw SecurityException("Noncanonical host path")
         val relative: List<String>
         val pool: Boolean
@@ -48,7 +46,7 @@ internal class SafHostPaths(rootfs: File) {
         if (pool && access != SafHostAccess.READ && access != SafHostAccess.METADATA) {
             throw SecurityException("Link objects are read only")
         }
-        return SafHostPath(base.toCompatPath().relativize(path).map { it.toString() }, pool)
+        return SafHostPath(base.toPath().relativize(path).map { it.toString() }, pool)
     }
 
     fun requireMutableName(file: File) {

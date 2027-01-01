@@ -1,12 +1,10 @@
 package io.github.ccch1mneyyy.dsh_app.files.saf
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
-import io.github.ccch1mneyyy.dsh_app.compat.FileAlreadyExistsException
-import io.github.ccch1mneyyy.dsh_app.compat.Path
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Path
 import java.util.UUID
 
 /** Filesystem operations use resolved parents and never recurse through a link. */
@@ -199,7 +197,7 @@ class SafFileOps(
     private fun checkDestination(source: SafEntry, destination: SafEntry, parent: File, replace: Boolean = false) {
         if (destination.stat != null && (!replace || destination.stat.kind == SafNodeKind.DIRECTORY ||
             source.stat?.kind == SafNodeKind.DIRECTORY)) throw FileAlreadyExistsException(destination.id.toString())
-        if (source.stat?.kind == SafNodeKind.DIRECTORY && parent.toCompatPath().startsWith(source.file.toCompatPath())) {
+        if (source.stat?.kind == SafNodeKind.DIRECTORY && parent.toPath().startsWith(source.file.toPath())) {
             throw IllegalArgumentException("Cannot place a directory inside itself")
         }
     }
@@ -343,8 +341,8 @@ class SafFileOps(
     }
 
     private fun guestPath(file: File): String {
-        val root = resolver.rootfs.toCompatPath().toAbsolutePath().normalize()
-        val path = file.toCompatPath().toAbsolutePath().normalize()
+        val root = resolver.rootfs.toPath().toAbsolutePath().normalize()
+        val path = file.toPath().toAbsolutePath().normalize()
         if (!path.startsWith(root)) throw SecurityException("Outside document root")
         return "/" + root.relativize(path).joinToString("/")
     }
@@ -356,7 +354,7 @@ class SafFileOps(
     }
 
     private fun requireWithin(file: File, boundary: File) {
-        if (!file.toCompatPath().startsWith(boundary.toCompatPath())) throw SecurityException("Document left the authorized directory")
+        if (!file.toPath().startsWith(boundary.toPath())) throw SecurityException("Document left the authorized directory")
     }
 
     private fun checkTarget(node: SafResolved, write: Boolean) = checkPath(node.id.scope, node.guestPath, write)
@@ -401,21 +399,21 @@ class SafFileOps(
             if (!it.sameNode(entry.stat)) throw SecurityException("Copy destination changed")
         }
         for (entry in created.filter { it.stat.kind == SafNodeKind.DIRECTORY }) {
-            if (blocked.any { entry.file.toCompatPath().startsWith(it) }) continue
+            if (blocked.any { entry.file.toPath().startsWith(it) }) continue
             try {
                 val stat = current(entry)
-                if (stat == null) blocked.add(entry.file.toCompatPath())
+                if (stat == null) blocked.add(entry.file.toPath())
                 else {
                     val mode = stat.permissionBits or SafPermissionPolicy.SSH_DIRECTORY
                     if (mode != stat.permissionBits) posix.chmod(entry.file, mode)
                 }
             } catch (error: Exception) {
-                blocked.add(entry.file.toCompatPath())
+                blocked.add(entry.file.toPath())
                 record(error)
             }
         }
         for (entry in created.asReversed()) {
-            if (blocked.any { entry.file.toCompatPath().startsWith(it) }) continue
+            if (blocked.any { entry.file.toPath().startsWith(it) }) continue
             try {
                 val stat = current(entry) ?: continue
                 if (stat.kind == SafNodeKind.DIRECTORY) posix.rmdir(entry.file) else posix.unlink(entry.file)

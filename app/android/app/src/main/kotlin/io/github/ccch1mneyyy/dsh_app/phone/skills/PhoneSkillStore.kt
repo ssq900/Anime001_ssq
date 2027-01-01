@@ -1,7 +1,5 @@
 package io.github.ccch1mneyyy.dsh_app.phone.skills
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import io.github.ccch1mneyyy.dsh_app.phone.Json
 import java.io.File
 import java.io.IOException
@@ -9,15 +7,15 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
-import io.github.ccch1mneyyy.dsh_app.compat.DirectoryIteratorException
-import io.github.ccch1mneyyy.dsh_app.compat.DirectoryNotEmptyException
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption.NOFOLLOW_LINKS
-import io.github.ccch1mneyyy.dsh_app.compat.Path
-import io.github.ccch1mneyyy.dsh_app.compat.StandardCopyOption.ATOMIC_MOVE
-import io.github.ccch1mneyyy.dsh_app.compat.StandardCopyOption.REPLACE_EXISTING
-import io.github.ccch1mneyyy.dsh_app.compat.StandardOpenOption.READ
-import io.github.ccch1mneyyy.dsh_app.compat.StandardOpenOption.WRITE
+import java.nio.file.DirectoryIteratorException
+import java.nio.file.DirectoryNotEmptyException
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.StandardOpenOption.READ
+import java.nio.file.StandardOpenOption.WRITE
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -32,14 +30,14 @@ internal class PhoneSkillStore(
     private val cleanLegacy: (String) -> String,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    private val root = rootfs.canonicalFile.toCompatPath()
-    private val privateRoot = privateDir.toCompatPath().toAbsolutePath().normalize()
+    private val root = rootfs.canonicalFile.toPath()
+    private val privateRoot = privateDir.toPath().toAbsolutePath().normalize()
     private val records get() = directory(directory(privateRoot).resolve("records"))
     private val pendingFile get() = directory(privateRoot).resolve("drafts.json")
     private val knowledgeFile get() = privateRoot.resolve("knowledge.json")
     private val skills: Path get() {
         val home = root.resolve("root/.dsh")
-        if (!Files.isDirectory(home, NOFOLLOW_LINKS) || home.toFile().canonicalFile.toCompatPath() != home)
+        if (!Files.isDirectory(home, NOFOLLOW_LINKS) || home.toFile().canonicalFile.toPath() != home)
             throw IOException("Skill home is unavailable.")
         return directory(home.resolve("skills"))
     }

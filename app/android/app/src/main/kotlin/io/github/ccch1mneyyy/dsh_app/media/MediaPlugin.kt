@@ -1,7 +1,5 @@
 package io.github.ccch1mneyyy.dsh_app.media
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import android.Manifest
 import android.content.ContentUris
 import android.content.ContentValues
@@ -31,9 +29,9 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
-import io.github.ccch1mneyyy.dsh_app.compat.FileAlreadyExistsException
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.StandardOpenOption
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 import kotlin.concurrent.thread
 
 /**
@@ -424,7 +422,7 @@ class MediaPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
             while (true) {
                 val target = FilesPlugin.unique(dir, name)
                 val output = try {
-                    Files.newOutputStream(target.toCompatPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+                    Files.newOutputStream(target.toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
                 } catch (_: FileAlreadyExistsException) {
                     continue
                 }
@@ -433,7 +431,7 @@ class MediaPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
                     return target
                 } catch (error: Throwable) {
                     try {
-                        Files.deleteIfExists(target.toCompatPath())
+                        Files.deleteIfExists(target.toPath())
                     } catch (cleanup: Throwable) {
                         error.addSuppressed(cleanup)
                     }

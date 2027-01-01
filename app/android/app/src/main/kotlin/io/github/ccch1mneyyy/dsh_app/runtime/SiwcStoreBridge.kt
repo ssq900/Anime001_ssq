@@ -1,7 +1,5 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import android.content.Context
 import android.net.LocalServerSocket
 import android.net.LocalSocket
@@ -14,8 +12,8 @@ import android.util.AtomicFile
 import java.io.DataInputStream
 import java.io.File
 import java.io.FileNotFoundException
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.LinkOption
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.util.UUID
@@ -203,7 +201,7 @@ private object SiwcVault {
         keyStore().deleteEntry(ALIAS)
         file.delete()
         check(listOf("", ".bak", ".new").all { suffix ->
-            Files.notExists(File(file.baseFile.path + suffix).toCompatPath(), LinkOption.NOFOLLOW_LINKS)
+            Files.notExists(File(file.baseFile.path + suffix).toPath(), LinkOption.NOFOLLOW_LINKS)
         })
     }
 
@@ -212,7 +210,7 @@ private object SiwcVault {
             file.openRead()
         } catch (e: FileNotFoundException) {
             if (listOf("", ".bak").all { suffix ->
-                    Files.notExists(File(file.baseFile.path + suffix).toCompatPath(), LinkOption.NOFOLLOW_LINKS)
+                    Files.notExists(File(file.baseFile.path + suffix).toPath(), LinkOption.NOFOLLOW_LINKS)
                 }) return null
             throw e
         }

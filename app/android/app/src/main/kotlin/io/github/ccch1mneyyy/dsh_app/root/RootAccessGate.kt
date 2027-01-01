@@ -1,7 +1,5 @@
 package io.github.ccch1mneyyy.dsh_app.root
 
-import io.github.ccch1mneyyy.dsh_app.compat.toCompatPath
-
 import android.content.Context
 import android.os.Build
 import android.os.FileObserver
@@ -12,8 +10,8 @@ import io.github.ccch1mneyyy.dsh_app.runtime.TawcrootLinks
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import io.github.ccch1mneyyy.dsh_app.compat.Files
-import io.github.ccch1mneyyy.dsh_app.compat.BasicFileAttributes
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
@@ -361,11 +359,11 @@ class RootAccessGate internal constructor(
                 posixPath == "/storage" || posixPath.startsWith("/storage/")) {
                 return false
             }
-            val canonicalPath = canonical.toCompatPath()
-            val rootCanonical = runCatching { rootfs.canonicalFile.toCompatPath() }.getOrNull() ?: return false
+            val canonicalPath = canonical.toPath()
+            val rootCanonical = runCatching { rootfs.canonicalFile.toPath() }.getOrNull() ?: return false
             if (canonicalPath.startsWith(rootCanonical) && canonicalPath != rootCanonical) return true
             val linkStore = runCatching {
-                File(TawcrootLinks.storeOf(rootfs), "link").canonicalFile.toCompatPath()
+                File(TawcrootLinks.storeOf(rootfs), "link").canonicalFile.toPath()
             }.getOrNull()
             return linkStore != null && canonicalPath.startsWith(linkStore) && canonicalPath != linkStore
         }
@@ -400,7 +398,7 @@ class RootAccessGate internal constructor(
             } catch (_: Throwable) {
                 // Local JVM unit tests run against Android stubs where Os.stat is unimplemented.
                 try {
-                    val attrs = Files.readAttributes(file.toCompatPath(), BasicFileAttributes::class.java)
+                    val attrs = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
                     val mtime = attrs.lastModifiedTime().toInstant()
                     FileFingerprint(0L, attrs.fileKey()?.hashCode()?.toLong() ?: 0L, mtime.epochSecond, mtime.nano.toLong(), attrs.size())
                 } catch (_: Exception) {
