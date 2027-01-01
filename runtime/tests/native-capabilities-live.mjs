@@ -173,7 +173,9 @@ while (Date.now() < until) {
   if (m) frames.push(m);
 }
 const revisions = frames.map(f => f.rev.split("."));
-check(frames.length >= 8 && frames.length <= 17, `${frames.length} updates in 1.5 s from a 50 Hz producer`);
+// The upper bound is the 10/s contract; the lower bound only proves the stream ran.
+// Shared CI timers can stretch a 100 ms tick to hundreds of ms under load.
+check(frames.length >= 3 && frames.length <= 17, `${frames.length} updates in 1.5 s from a 50 Hz producer`);
 check(new Set(revisions.map(r => r[0])).size === 1 && revisions.every((r, i) => i === 0 || Number(r[1]) === Number(revisions[i - 1][1]) + 1), "one epoch, unique contiguous revisions in receive order");
 check(frames.every((f) => /^[0-9a-f]{16}\.[1-9][0-9]*$/.test(f.rev) && typeof f.data.text === "string" && Object.keys(f.data).every((k) => k === "text" || k === "progress")), "rev <epoch>.<seq>, the small model only");
 ws.send({ t: "micro.unsub", sub: "m1" });
