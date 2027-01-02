@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hexadecinull.vineos.ui.viewmodel.AdbDebugViewModel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,6 +53,7 @@ fun AdbDebugScreen(instanceId: String, onBack: () -> Unit, modifier: Modifier = 
     val uiState by vm.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var portText by remember { mutableStateOf("") }
 
     LaunchedEffect(instanceId) { vm.load(instanceId) }
@@ -138,7 +141,7 @@ fun AdbDebugScreen(instanceId: String, onBack: () -> Unit, modifier: Modifier = 
                             onClick = {
                                 val clipboard = context.getSystemService(ClipboardManager::class.java)
                                 clipboard?.setPrimaryClip(ClipData.newPlainText("adb connect", connectCommand))
-                                snackbarHostState.showSnackbar("已复制连接命令")
+                                scope.launch { snackbarHostState.showSnackbar("已复制连接命令") }
                             },
                             modifier = Modifier.weight(1f),
                         ) {

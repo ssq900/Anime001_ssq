@@ -179,8 +179,7 @@ private fun RecoveryPackageCard(pkg: RecoveryPackage, onApply: () -> Unit, onRem
     }
 }
 
-private fun typeLabel(type: String): String =
-    runCatching { RecoveryPackageType.valueOf(type).label }.getOrDefault("系统补丁")
+private fun typeLabel(type: String): String = runCatching { RecoveryPackageType.valueOf(type).label }.getOrDefault("系统补丁")
 
 private fun formatFileSize(bytes: Long): String = when {
     bytes >= 1024L * 1024L * 1024L -> "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))

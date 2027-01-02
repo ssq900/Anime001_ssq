@@ -174,8 +174,10 @@ class ROMRepository @Inject constructor(@ApplicationContext private val context:
             val hasSystemImage = runCatching {
                 ZipFile(dest).use { zip ->
                     zip.entries().asSequence().any {
-                        it.name == "system.img" || it.name == "rootfs.img" ||
-                            it.name.endsWith("/system.img") || it.name.endsWith("/rootfs.img")
+                        it.name == "system.img" ||
+                            it.name == "rootfs.img" ||
+                            it.name.endsWith("/system.img") ||
+                            it.name.endsWith("/rootfs.img")
                     }
                 }
             }.getOrDefault(false)
@@ -207,7 +209,7 @@ class ROMRepository @Inject constructor(@ApplicationContext private val context:
     }
 
     private fun inferAndroidVersion(name: String): String {
-        val match = Regex("(?i)(?:android|lineageos|lineage|pixelos|aosp)[-_ ]?(\d{1,2})").find(name)
+        val match = Regex("(?i)(?:android|lineageos|lineage|pixelos|aosp)[-_ ]?(\\d{1,2})").find(name)
         val candidate = match?.groupValues?.getOrNull(1)?.toIntOrNull()
         return if (candidate != null && candidate in 8..17) candidate.toString() else "自定义"
     }

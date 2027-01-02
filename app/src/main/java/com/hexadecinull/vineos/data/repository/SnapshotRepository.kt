@@ -19,7 +19,10 @@ class SnapshotRepository @Inject constructor(
     private val instanceRepo: InstanceRepository,
 ) {
     private val root = File(context.filesDir, "snapshots").also { it.mkdirs() }
-    private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        prettyPrint = true
+    }
 
     suspend fun list(instanceId: String): List<VmSnapshot> = withContext(Dispatchers.IO) {
         val dir = File(root, instanceId)

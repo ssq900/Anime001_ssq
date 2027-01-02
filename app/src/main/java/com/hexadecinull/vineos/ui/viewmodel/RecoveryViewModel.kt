@@ -87,8 +87,11 @@ class RecoveryViewModel @Inject constructor(
                     require(dest.length() > 0L) { "所选文件为空" }
                     val type = when {
                         lower.contains("magisk") -> RecoveryPackageType.MAGISK
-                        lower.contains("ota") || lower.contains("update") || lower.contains("lineage") ||
-                            lower.contains("pixelos") || lower.contains("aosp") -> RecoveryPackageType.OTA
+                        lower.contains("ota") ||
+                            lower.contains("update") ||
+                            lower.contains("lineage") ||
+                            lower.contains("pixelos") ||
+                            lower.contains("aosp") -> RecoveryPackageType.OTA
                         else -> RecoveryPackageType.PATCH
                     }
                     val pkg = RecoveryPackage(

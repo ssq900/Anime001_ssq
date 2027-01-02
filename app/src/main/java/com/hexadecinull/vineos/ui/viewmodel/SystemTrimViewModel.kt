@@ -23,10 +23,7 @@ data class SystemTrimUiState(
 )
 
 @HiltViewModel
-class SystemTrimViewModel @Inject constructor(
-    private val instanceRepo: InstanceRepository,
-    private val vmManager: VineVMManager,
-) : ViewModel() {
+class SystemTrimViewModel @Inject constructor(private val repo: InstanceRepository, private val vmManager: VineVMManager) : ViewModel() {
     private val instanceIdFlow = MutableStateFlow("")
     private val componentsFlow = MutableStateFlow<List<SystemComponent>>(emptyList())
     private val loadingFlow = MutableStateFlow(false)
@@ -34,7 +31,7 @@ class SystemTrimViewModel @Inject constructor(
 
     val uiState: StateFlow<SystemTrimUiState> = combine(
         instanceIdFlow,
-        instanceRepo.observeAll(),
+        repo.observeAll(),
         componentsFlow,
         loadingFlow,
         messageFlow,
