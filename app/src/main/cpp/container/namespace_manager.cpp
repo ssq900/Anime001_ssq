@@ -510,19 +510,27 @@ void Container::teardown_cgroups() {
 }
 
 std::string Container::diagnostics() const {
-    std::string out = "=== VineOS Diagnostics ===\n";
-    out += "Instance : " + config_.instance_id + "\n";
-    out += "Status   : " + std::to_string((int)status_) + "\n";
+    const char* status_text = "未知";
+    switch (status_) {
+        case ContainerStatus::STOPPED: status_text = "已停止"; break;
+        case ContainerStatus::BOOTING: status_text = "启动中"; break;
+        case ContainerStatus::RUNNING: status_text = "运行中"; break;
+        case ContainerStatus::ERROR:   status_text = "错误"; break;
+        case ContainerStatus::PAUSED:  status_text = "已暂停"; break;
+    }
+    std::string out = "=== VineOS 容器诊断 ===\n";
+    out += "实例     : " + config_.instance_id + "\n";
+    out += "状态     : " + std::string(status_text) + "\n";
     out += "Init PID : " + std::to_string(init_pid_) + "\n";
-    out += "QEMU     : " + std::string(config_.needs_qemu_32bit ? "yes" : "no") + "\n";
-    out += "Loop dev : " + (loop_device_.empty() ? std::string("none") : loop_device_) + "\n";
-    out += "Last err : " + (last_error_.empty() ? std::string("none") : last_error_ + " (errno " + std::to_string(last_errno_) + ")") + "\n";
-    out += "RAM cap  : " + std::string(config_.ram_mb > 0 ? std::to_string(config_.ram_mb) + " MB" : "unlimited") + "\n";
-    out += "CPU cap  : " + std::string(config_.cpu_cores > 0 ? std::to_string(config_.cpu_cores) + " cores" : "unlimited") + "\n";
-    out += "Cgroups  : " + std::to_string(cgroup_paths_.size()) + " applied\n";
+    out += "QEMU     : " + std::string(config_.needs_qemu_32bit ? "是" : "否") + "\n";
+    out += "Loop 设备: " + (loop_device_.empty() ? std::string("无") : loop_device_) + "\n";
+    out += "最近错误 : " + (last_error_.empty() ? std::string("无") : last_error_ + "（errno " + std::to_string(last_errno_) + "）") + "\n";
+    out += "内存上限 : " + std::string(config_.ram_mb > 0 ? std::to_string(config_.ram_mb) + " MB" : "不限") + "\n";
+    out += "CPU 上限 : " + std::string(config_.cpu_cores > 0 ? std::to_string(config_.cpu_cores) + " 核" : "不限") + "\n";
+    out += "Cgroups  : 已应用 " + std::to_string(cgroup_paths_.size()) + " 项\n";
     if (init_pid_ > 0) {
         auto s = read_file("/proc/" + std::to_string(init_pid_) + "/status");
-        if (s) out += "\n--- proc/status ---\n" + *s;
+        if (s) out += "\n--- 进程状态 ---\n" + *s;
     }
     return out;
 }

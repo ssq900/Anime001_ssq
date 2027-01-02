@@ -9,10 +9,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -39,6 +42,7 @@ import com.hexadecinull.vineos.ui.screens.HomeScreen
 import com.hexadecinull.vineos.ui.screens.InstanceDetailScreen
 import com.hexadecinull.vineos.ui.screens.LicenseDetailScreen
 import com.hexadecinull.vineos.ui.screens.LicensesScreen
+import com.hexadecinull.vineos.ui.screens.OnboardingScreen
 import com.hexadecinull.vineos.ui.screens.ROMDetailScreen
 import com.hexadecinull.vineos.ui.screens.ROMsScreen
 import com.hexadecinull.vineos.ui.screens.SettingsScreen
@@ -59,6 +63,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settingsVm: SettingsViewModel = hiltViewModel()
             val settings by settingsVm.settings.collectAsStateWithLifecycle()
+            val onboardingCompleted by settingsVm.onboardingCompleted.collectAsStateWithLifecycle()
 
             LaunchedEffect(settings.keepScreenOn) {
                 if (settings.keepScreenOn) {
@@ -69,11 +74,20 @@ class MainActivity : ComponentActivity() {
             }
 
             VineOSTheme(dynamicColor = settings.dynamicColor) {
-                VineOSApp(
-                    settings = settings,
-                    onSettingsChange = { settingsVm.update(it) },
-                    deviceDiagnostics = settingsVm.deviceDiagnostics,
-                )
+                when (onboardingCompleted) {
+                    null -> Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background),
+                    )
+                    false -> OnboardingScreen(onFinish = settingsVm::completeOnboarding)
+                    true -> VineOSApp(
+                        settings = settings,
+                        onSettingsChange = { settingsVm.update(it) },
+                        deviceDiagnostics = settingsVm.deviceDiagnostics,
+                        onShowOnboarding = settingsVm::restartOnboarding,
+                    )
+                }
             }
         }
     }
@@ -84,6 +98,7 @@ fun VineOSApp(
     settings: AppSettings,
     onSettingsChange: (AppSettings) -> Unit,
     deviceDiagnostics: com.hexadecinull.vineos.data.models.DeviceAbiDiagnostics,
+    onShowOnboarding: () -> Unit,
 ) {
     val navController = rememberNavController()
 
@@ -106,6 +121,7 @@ fun VineOSApp(
             composable(Screen.Home.route) {
                 val vm: HomeViewModel = hiltViewModel()
                 val uiState by vm.uiState.collectAsStateWithLifecycle()
+                LaunchedEffect(vm) { vm.collectMessages() }
                 HomeScreen(
                     instances = uiState.instances,
                     onLaunchInstance = { instance ->
@@ -116,6 +132,9 @@ fun VineOSApp(
                     onInstanceDetail = { navController.navigate(Screen.InstanceDetail.createRoute(it.id)) },
                     onDeleteInstance = vm::deleteInstance,
                     onCreateInstance = { navController.navigate(Screen.ROMs.route) },
+                    showTechnicalInfo = settings.showTechnicalInfo,
+                    error = uiState.error,
+                    onErrorShown = vm::clearError,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -134,6 +153,8 @@ fun VineOSApp(
                     importError = importError,
                     onImportErrorShown = vm::clearImportError,
                     isLoading = uiState.isLoading,
+                    error = uiState.error,
+                    onRetry = vm::fetchManifest,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -146,6 +167,7 @@ fun VineOSApp(
                     settings = settings,
                     onSettingsChange = onSettingsChange,
                     onAboutClick = { navController.navigate(Screen.About.route) },
+                    onShowOnboarding = onShowOnboarding,
                     deviceDiagnostics = deviceDiagnostics,
                     shizukuStatus = shizukuStatus,
                     onRequestShizukuPermission = shizukuVm::requestPermission,

@@ -218,7 +218,7 @@ class AbiCompatTest {
         assertThat(diag.is64BitHost).isTrue()
         assertThat(diag.sdkInt).isEqualTo(25)
         assertThat(diag.summary).contains("API 25")
-        assertThat(diag.summary).contains("AArch32 yes")
+        assertThat(diag.summary).contains("AArch32 可用")
     }
 
     @Test
@@ -250,6 +250,6 @@ class AbiCompatTest {
         assertThat(diag.primaryAbi).isNull()
         assertThat(diag.recommendedGuestAbi).isNull()
         assertThat(diag.is64BitHost).isFalse()
-        assertThat(diag.summary).contains("AArch32 no")
+        assertThat(diag.summary).contains("AArch32 不可用")
     }
 }

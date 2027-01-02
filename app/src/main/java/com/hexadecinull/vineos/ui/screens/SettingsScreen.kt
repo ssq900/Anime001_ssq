@@ -36,6 +36,7 @@ fun SettingsScreen(
     settings: AppSettings,
     onSettingsChange: (AppSettings) -> Unit,
     onAboutClick: () -> Unit,
+    onShowOnboarding: () -> Unit,
     deviceDiagnostics: DeviceAbiDiagnostics,
     shizukuStatus: ShizukuStatus,
     onRequestShizukuPermission: () -> Unit,
@@ -46,7 +47,7 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             LargeTopAppBar(
-                title = { Text("Settings") },
+                title = { Text("设置") },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                 )
@@ -61,22 +62,22 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp)
         ) {
-            SettingsSection(title = "Appearance") {
+            SettingsSection(title = "外观") {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     SwitchSettingsItem(
                         icon = Icons.Outlined.Palette,
                         title = "Material You",
-                        subtitle = "Use wallpaper-based dynamic colors",
+                        subtitle = "使用壁纸取色的动态配色",
                         checked = settings.dynamicColor,
                         onCheckedChange = { onSettingsChange(settings.copy(dynamicColor = it)) }
                     )
                 }
             }
 
-            SettingsSection(title = "VM Defaults") {
+            SettingsSection(title = "虚拟机默认配置") {
                 SliderSettingsItem(
                     icon = Icons.Outlined.Memory,
-                    title = "Default RAM",
+                    title = "默认内存",
                     subtitle = "${settings.defaultRamMb} MB",
                     value = settings.defaultRamMb.toFloat(),
                     valueRange = 512f..4096f,
@@ -85,7 +86,7 @@ fun SettingsScreen(
                 )
                 SliderSettingsItem(
                     icon = Icons.Outlined.Storage,
-                    title = "Default Storage",
+                    title = "默认存储空间",
                     subtitle = "${settings.defaultStorageMb} MB",
                     value = settings.defaultStorageMb.toFloat(),
                     valueRange = 2048f..16384f,
@@ -94,8 +95,8 @@ fun SettingsScreen(
                 )
                 SliderSettingsItem(
                     icon = Icons.Outlined.DeveloperBoard,
-                    title = "Default CPU Cores",
-                    subtitle = if (settings.defaultCpuCores == 0) "Unlimited" else "${settings.defaultCpuCores} cores",
+                    title = "默认 CPU 核心",
+                    subtitle = if (settings.defaultCpuCores == 0) "不限" else "${settings.defaultCpuCores} 核",
                     value = settings.defaultCpuCores.toFloat(),
                     valueRange = 0f..8f,
                     steps = 7,
@@ -103,42 +104,42 @@ fun SettingsScreen(
                 )
                 SwitchSettingsItem(
                     icon = Icons.Outlined.BrightnessHigh,
-                    title = "Keep Screen On",
-                    subtitle = "Prevent screen from sleeping while a VM is running",
+                    title = "保持屏幕常亮",
+                    subtitle = "虚拟机运行时阻止屏幕休眠",
                     checked = settings.keepScreenOn,
                     onCheckedChange = { onSettingsChange(settings.copy(keepScreenOn = it)) }
                 )
             }
 
-            SettingsSection(title = "Advanced") {
+            SettingsSection(title = "高级") {
                 SwitchSettingsItem(
                     icon = Icons.Outlined.Code,
-                    title = "Show Technical Info",
-                    subtitle = "Display kernel version, ABI, namespace info on instance cards",
+                    title = "显示技术信息",
+                    subtitle = "在实例卡片上显示 ROM ID、内存与 CPU 配置",
                     checked = settings.showTechnicalInfo,
                     onCheckedChange = { onSettingsChange(settings.copy(showTechnicalInfo = it)) }
                 )
                 SwitchSettingsItem(
                     icon = Icons.Outlined.AdminPanelSettings,
-                    title = "Allow Rooted Instances",
-                    subtitle = "Enable Magisk / root in VM instances (requires host root)",
+                    title = "允许 Root 实例",
+                    subtitle = "在虚拟机实例中启用 Magisk / Root（需要宿主具备 root 权限）",
                     checked = settings.allowRootInstances,
                     onCheckedChange = { onSettingsChange(settings.copy(allowRootInstances = it)) }
                 )
             }
 
-            SettingsSection(title = "Device & ABI Diagnostics") {
+            SettingsSection(title = "设备与 ABI 诊断") {
                 InfoSettingsItem(
                     icon = Icons.Outlined.DeveloperBoard,
-                    title = "Host runtime",
+                    title = "宿主运行环境",
                     subtitle = deviceDiagnostics.summary,
                 )
                 InfoSettingsItem(
                     icon = Icons.Outlined.Memory,
-                    title = "Recommended guest ABI",
+                    title = "推荐 Guest ABI",
                     subtitle = deviceDiagnostics.recommendedGuestAbi ?: run {
-                        val abis = deviceDiagnostics.supportedAbis.joinToString(", ").ifEmpty { "unknown ABIs" }
-                        "No compatible guest ABI detected from $abis"
+                        val abis = deviceDiagnostics.supportedAbis.joinToString(", ").ifEmpty { "未知 ABI" }
+                        "未从 $abis 中检测到兼容的 Guest ABI"
                     },
                 )
             }
@@ -152,10 +153,16 @@ fun SettingsScreen(
                 )
             }
 
-            SettingsSection(title = "About") {
+            SettingsSection(title = "帮助与关于") {
+                NavigateSettingsItem(
+                    icon = Icons.Outlined.MenuBook,
+                    title = "新手引导",
+                    subtitle = "重新查看基础使用步骤与 Shizuku 配置说明",
+                    onClick = onShowOnboarding,
+                )
                 NavigateSettingsItem(
                     icon = Icons.Outlined.Info,
-                    title = "About VineOS",
+                    title = "关于 VineOS",
                     subtitle = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     onClick = onAboutClick,
                 )
@@ -284,10 +291,10 @@ fun NavigateSettingsItem(icon: ImageVector, title: String, subtitle: String, onC
 @Composable
 private fun ShizukuSettingsContent(status: ShizukuStatus, onRequestPermission: () -> Unit, probeState: ProbeState, onRunProbe: () -> Unit) {
     val (statusText, statusColor) = when {
-        !status.isInstalled -> "Not installed" to MaterialTheme.colorScheme.onSurfaceVariant
-        !status.isRunning -> "Installed, not running" to MaterialTheme.colorScheme.onSurfaceVariant
-        !status.isGranted -> "Running, permission not granted" to MaterialTheme.colorScheme.error
-        else -> "Connected (uid ${status.serverUid})" to MaterialTheme.colorScheme.primary
+        !status.isInstalled -> "未安装" to MaterialTheme.colorScheme.onSurfaceVariant
+        !status.isRunning -> "已安装，但未运行" to MaterialTheme.colorScheme.onSurfaceVariant
+        !status.isGranted -> "已运行，但尚未授权" to MaterialTheme.colorScheme.error
+        else -> "已连接（uid ${status.serverUid}）" to MaterialTheme.colorScheme.primary
     }
 
     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -303,19 +310,19 @@ private fun ShizukuSettingsContent(status: ShizukuStatus, onRequestPermission: (
 
         when {
             !status.isInstalled -> Text(
-                "Install Shizuku from shizuku.rikka.app, then enable it via ADB/root or Wireless debugging",
+                "请从 shizuku.rikka.app 安装 Shizuku，并通过 ADB、root 或无线调试启动",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             !status.isRunning -> Text(
-                "Start Shizuku from its own app (ADB shell, root, or Developer options → Wireless debugging on Android 11+)",
+                "请在 Shizuku 应用中启动服务（ADB Shell、root，或 Android 11+ 的开发者选项 → 无线调试）",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            !status.isGranted -> FilledTonalButton(onClick = onRequestPermission) { Text("Grant permission") }
+            !status.isGranted -> FilledTonalButton(onClick = onRequestPermission) { Text("授予权限") }
             else -> {
                 FilledTonalButton(onClick = onRunProbe, enabled = probeState !is ProbeState.Running) {
-                    Text(if (probeState is ProbeState.Running) "Probing…" else "Run capability probe")
+                    Text(if (probeState is ProbeState.Running) "正在探测…" else "运行能力探测")
                 }
                 when (probeState) {
                     is ProbeState.Done -> CapabilityMatrixContent(probeState.result)

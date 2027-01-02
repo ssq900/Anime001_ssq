@@ -45,14 +45,14 @@ class VineShizukuService : IVineShizukuService.Stub {
         qemuArm: ParcelFileDescriptor?,
     ): Long {
         val id = instanceId?.takeIf { INSTANCE_ID.matches(it) }
-            ?: throw IllegalArgumentException("Invalid instance id")
-        if (rootfsImage == null) throw IllegalArgumentException("rootfsImage fd is null")
+            ?: throw IllegalArgumentException("无效的实例 ID")
+        if (rootfsImage == null) throw IllegalArgumentException("系统镜像文件描述符为空")
         ensureRuntime()
 
         val instanceDir = File(RUNTIME_ROOT, "instances/$id")
         val mountDir = File(instanceDir, "rootfs_mnt")
         if (!mountDir.isDirectory && !mountDir.mkdirs()) {
-            throw IllegalStateException("Cannot create shell runtime directory $mountDir")
+            throw IllegalStateException("无法创建 Shell 运行目录：$mountDir")
         }
 
         var qemuPath = ""
@@ -69,7 +69,7 @@ class VineShizukuService : IVineShizukuService.Stub {
                 qemuPath,
             )
             if (handle == 0L) {
-                throw IllegalStateException("Container start failed for $id; run capability diagnostics for details")
+                throw IllegalStateException("容器 $id 启动失败，请运行能力探测查看详细诊断")
             }
             return handle
         } finally {
@@ -107,10 +107,10 @@ class VineShizukuService : IVineShizukuService.Stub {
         if (runtimeInitialized) return
         val root = File(RUNTIME_ROOT)
         if (!root.isDirectory && !root.mkdirs()) {
-            throw IllegalStateException("Cannot create shell runtime root $root")
+            throw IllegalStateException("无法创建 Shell 运行根目录：$root")
         }
         if (!nativeInitRuntime(RUNTIME_ROOT, nativeLibDir)) {
-            throw IllegalStateException("Native runtime init failed in Shizuku service")
+            throw IllegalStateException("Shizuku 服务中的 Native Runtime 初始化失败")
         }
         runtimeInitialized = true
     }
@@ -118,14 +118,14 @@ class VineShizukuService : IVineShizukuService.Stub {
     private fun materializeQemu(pfd: ParcelFileDescriptor): String {
         val binDir = File(RUNTIME_ROOT, "bin")
         if (!binDir.isDirectory && !binDir.mkdirs()) {
-            throw IllegalStateException("Cannot create $binDir")
+            throw IllegalStateException("无法创建目录：$binDir")
         }
         val dest = File(binDir, "qemu-arm")
         ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
             FileOutputStream(dest).use { output -> input.copyTo(output) }
         }
         if (!dest.setExecutable(true, false)) {
-            throw IllegalStateException("Cannot mark $dest executable")
+            throw IllegalStateException("无法将 $dest 设为可执行文件")
         }
         return dest.absolutePath
     }

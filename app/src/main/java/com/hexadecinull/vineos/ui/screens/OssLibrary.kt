@@ -3,8 +3,8 @@ package com.hexadecinull.vineos.ui.screens
 import com.hexadecinull.vineos.R
 
 enum class LicenseType(val displayName: String, val rawResId: Int) {
-    APACHE_2_0("Apache License 2.0", R.raw.license_apache_2_0),
-    GPL_2_0("GNU General Public License v2.0", R.raw.license_gpl_2_0),
+    APACHE_2_0("Apache 许可证 2.0", R.raw.license_apache_2_0),
+    GPL_2_0("GNU 通用公共许可证 v2.0", R.raw.license_gpl_2_0),
 }
 
 data class OssLibrary(val name: String, val license: LicenseType, val url: String)

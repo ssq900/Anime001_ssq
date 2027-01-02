@@ -93,7 +93,7 @@ class CreateInstanceViewModel @Inject constructor(
 
             if (instancePath == null) {
                 stateFlow.value = CreateInstanceState.Error(
-                    "Failed to create instance storage. Check available disk space.",
+                    "创建实例存储失败，请检查设备可用空间。",
                 )
                 return@launch
             }

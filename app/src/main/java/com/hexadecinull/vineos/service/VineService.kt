@@ -33,9 +33,9 @@ class VineService : Service() {
 
     private fun buildNotification(runningCount: Int): Notification {
         val contentText = when (runningCount) {
-            0 -> "No instances running"
-            1 -> "1 instance running"
-            else -> "$runningCount instances running"
+            0 -> "当前没有运行中的实例"
+            1 -> "1 个实例正在运行"
+            else -> "$runningCount 个实例正在运行"
         }
         val openAppIntent = PendingIntent.getActivity(
             this,

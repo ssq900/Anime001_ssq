@@ -19,10 +19,10 @@ fun AboutScreen(sections: List<AboutInfoSection>, onBack: () -> Unit, onLicenses
     Scaffold(
         topBar = {
             LargeTopAppBar(
-                title = { Text("About VineOS") },
+                title = { Text("关于 VineOS") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -47,11 +47,11 @@ fun AboutScreen(sections: List<AboutInfoSection>, onBack: () -> Unit, onLicenses
                 }
             }
 
-            SettingsSection(title = "Open Source") {
+            SettingsSection(title = "开源信息") {
                 NavigateSettingsItem(
                     icon = Icons.Outlined.Article,
-                    title = "Licenses",
-                    subtitle = "Third-party libraries bundled with VineOS",
+                    title = "开源许可",
+                    subtitle = "随 VineOS 一起分发的第三方库",
                     onClick = onLicenses,
                 )
             }

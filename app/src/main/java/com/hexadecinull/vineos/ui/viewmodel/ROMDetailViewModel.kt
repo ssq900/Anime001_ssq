@@ -19,23 +19,27 @@ data class ROMDetailUiState(
     val rom: ROMImage? = null,
     val progress: DownloadProgress? = null,
     val runMode: AbiCompat.RunMode = AbiCompat.RunMode.UNAVAILABLE,
+    val message: String? = null,
 )
 
 @HiltViewModel
 class ROMDetailViewModel @Inject constructor(private val romRepo: ROMRepository) : ViewModel() {
     private val romIdFlow = MutableStateFlow("")
+    private val messageFlow = MutableStateFlow<String?>(null)
 
     // No grace period on uiState: sources are already-cached hot flows, so a rebuild on resubscribe is cheap
     val uiState: StateFlow<ROMDetailUiState> = combine(
         romIdFlow,
         romRepo.roms,
         romRepo.downloadProgress,
-    ) { romId, roms, progress ->
+        messageFlow,
+    ) { romId, roms, progress, message ->
         val rom = roms.find { it.id == romId }
         ROMDetailUiState(
             rom = rom,
             progress = progress[romId],
             runMode = rom?.let { AbiCompat.romRunMode(it) } ?: AbiCompat.RunMode.UNAVAILABLE,
+            message = message,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ROMDetailUiState())
 
@@ -48,11 +52,19 @@ class ROMDetailViewModel @Inject constructor(private val romRepo: ROMRepository)
 
     fun download() {
         val rom = romRepo.getRom(romIdFlow.value) ?: return
-        viewModelScope.launch { romRepo.download(rom, onProgress = {}) }
+        viewModelScope.launch {
+            romRepo.download(rom, onProgress = {}).onFailure { messageFlow.value = it.message ?: "下载失败" }
+        }
     }
 
     fun delete() {
         val rom = romRepo.getRom(romIdFlow.value) ?: return
-        viewModelScope.launch { romRepo.delete(rom) }
+        viewModelScope.launch {
+            runCatching { romRepo.delete(rom) }.onFailure { messageFlow.value = it.message ?: "删除失败" }
+        }
+    }
+
+    fun clearMessage() {
+        messageFlow.value = null
     }
 }
