@@ -16,15 +16,15 @@ data class DeviceAbiDiagnostics(
 ) {
     val summary: String
         get() = buildString {
-            append("Android $androidRelease (API $sdkInt), kernel $kernelArch")
-            append(", ABIs ").append(supportedAbis.joinToString(",").ifEmpty { "unknown" })
-            append(", primary ").append(primaryAbi ?: "unknown")
-            append(", ").append(if (is64BitHost) "64-bit" else "32-bit")
-            append(", AArch32 ").append(
+            append("Android $androidRelease（API $sdkInt），内核 $kernelArch")
+            append("，ABI ").append(supportedAbis.joinToString(",").ifEmpty { "未知" })
+            append("，主 ABI ").append(primaryAbi ?: "未知")
+            append("，").append(if (is64BitHost) "64 位" else "32 位")
+            append("，AArch32 ").append(
                 when (hostSupportsAarch32) {
-                    true -> "yes"
-                    false -> "no (QEMU required for 32-bit ARM)"
-                    null -> "unchecked"
+                    true -> "可用"
+                    false -> "不可用（32 位 ARM 需 QEMU）"
+                    null -> "未检测"
                 },
             )
         }

@@ -29,10 +29,10 @@ fun LicensesScreen(onBack: () -> Unit, onLibraryClick: (Int) -> Unit, modifier: 
     Scaffold(
         topBar = {
             LargeTopAppBar(
-                title = { Text("Licenses") },
+                title = { Text("开源许可") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -76,7 +76,7 @@ fun LicenseDetailScreen(libraryIndex: Int, onBack: () -> Unit, modifier: Modifie
                 title = { Text(lib.name) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

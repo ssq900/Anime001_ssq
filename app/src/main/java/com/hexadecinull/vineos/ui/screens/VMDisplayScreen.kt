@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Square
+import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.hexadecinull.vineos.data.models.VMStatus
 import com.hexadecinull.vineos.ui.viewmodel.VMDisplayViewModel
 
 @Composable
@@ -53,20 +55,55 @@ fun VMDisplayScreen(instanceId: String, onBack: () -> Unit, modifier: Modifier =
                 .padding(bottom = 16.dp),
         )
 
-        // Booting overlay
-        if (vm.isBooting) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.85f)),
-                contentAlignment = Alignment.Center,
-            ) {
+        when {
+            vm.isBooting -> FullScreenOverlay {
                 Text(
-                    text = "Starting instance…",
+                    text = "正在启动实例…",
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White,
                 )
             }
+            vm.status == VMStatus.ERROR -> FullScreenOverlay {
+                Text(
+                    text = "实例启动失败",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                )
+                if (!vm.errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = vm.errorMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.8f),
+                        modifier = Modifier.padding(horizontal = 32.dp, vertical = 12.dp),
+                    )
+                }
+                Button(onClick = onBack) { Text("返回") }
+            }
+            vm.status == VMStatus.STOPPED -> FullScreenOverlay {
+                Text(
+                    text = "实例已停止",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                )
+                Button(onClick = onBack, modifier = Modifier.padding(top = 12.dp)) { Text("返回") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FullScreenOverlay(content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.88f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.foundation.layout.Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+        ) {
+            content()
         }
     }
 }
@@ -118,7 +155,7 @@ private fun NavBar(onBack: () -> Unit, onHome: () -> Unit, onRecents: () -> Unit
             containerColor = Color.White.copy(alpha = 0.15f),
             contentColor = Color.White,
         ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
         }
         Box(modifier = Modifier.size(16.dp))
         FloatingActionButton(
@@ -127,7 +164,7 @@ private fun NavBar(onBack: () -> Unit, onHome: () -> Unit, onRecents: () -> Unit
             containerColor = Color.White.copy(alpha = 0.15f),
             contentColor = Color.White,
         ) {
-            Icon(Icons.Filled.Home, contentDescription = "Home")
+            Icon(Icons.Filled.Home, contentDescription = "主页")
         }
         Box(modifier = Modifier.size(16.dp))
         FloatingActionButton(
@@ -136,7 +173,7 @@ private fun NavBar(onBack: () -> Unit, onHome: () -> Unit, onRecents: () -> Unit
             containerColor = Color.White.copy(alpha = 0.15f),
             contentColor = Color.White,
         ) {
-            Icon(Icons.Filled.Square, contentDescription = "Recents")
+            Icon(Icons.Filled.Square, contentDescription = "最近任务")
         }
     }
 }

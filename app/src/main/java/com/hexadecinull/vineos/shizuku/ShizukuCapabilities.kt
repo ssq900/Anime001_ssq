@@ -24,13 +24,13 @@ data class CapabilityEntry(val ok: Boolean, val errno: Int) {
 
     val label: String
         get() = when (state) {
-            CapabilityState.OK -> "ok"
-            CapabilityState.PERMISSION_DENIED -> "permission denied (errno $errno)"
-            CapabilityState.KERNEL_UNSUPPORTED -> "kernel unsupported (errno $errno)"
-            CapabilityState.MISSING -> "missing (errno $errno)"
-            CapabilityState.BUSY -> "busy (errno $errno)"
-            CapabilityState.FAILED -> "failed (errno $errno)"
-            CapabilityState.UNKNOWN -> "unknown"
+            CapabilityState.OK -> "正常"
+            CapabilityState.PERMISSION_DENIED -> "权限不足（errno $errno）"
+            CapabilityState.KERNEL_UNSUPPORTED -> "内核不支持（errno $errno）"
+            CapabilityState.MISSING -> "不存在（errno $errno）"
+            CapabilityState.BUSY -> "被占用（errno $errno）"
+            CapabilityState.FAILED -> "失败（errno $errno）"
+            CapabilityState.UNKNOWN -> "未知"
         }
 
     companion object {
@@ -78,22 +78,22 @@ data class CapabilityMatrix(
 
     val entries: List<Pair<String, CapabilityEntry>>
         get() = listOf(
-            "unshare(mount)" to unshareMount,
-            "unshare(pid)" to unsharePid,
-            "unshare(uts)" to unshareUts,
-            "unshare(ipc)" to unshareIpc,
-            "unshare(user)" to unshareUser,
-            "unshare(combined)" to unshareCombined,
-            "mount private" to mountPrivate,
-            "mount tmpfs" to mountTmpfs,
+            "unshare（挂载命名空间）" to unshareMount,
+            "unshare（PID 命名空间）" to unsharePid,
+            "unshare（UTS 主机名）" to unshareUts,
+            "unshare（IPC 命名空间）" to unshareIpc,
+            "unshare（用户命名空间）" to unshareUser,
+            "unshare（组合命名空间）" to unshareCombined,
+            "挂载私有化" to mountPrivate,
+            "挂载 tmpfs" to mountTmpfs,
             "pivot_root" to pivotRoot,
-            "loop-control" to loopControl,
-            "mknod" to mknod,
+            "loop 控制设备" to loopControl,
+            "创建设备节点" to mknod,
             "/dev/binder" to binder,
             "/dev/ashmem" to ashmem,
             "/dev/uinput" to uinput,
             "binfmt_misc" to binfmtMisc,
-            "cgroup write" to cgroupWrite,
+            "cgroup 写入" to cgroupWrite,
             "/data/local/tmp" to dataTmp,
         )
 
@@ -105,16 +105,16 @@ data class CapabilityMatrix(
 
     val summary: String
         get() {
-            if (containerReady) return "Shell runtime has the namespace, mount and loop capabilities required to start a container"
+            if (containerReady) return "Shell 运行环境已具备命名空间、挂载和 loop 能力，可以启动容器"
             val reasons = buildList {
-                if (permissionBlockers.isNotEmpty()) add("shell permission/SELinux: ${permissionBlockers.joinToString(", ")}")
-                if (kernelBlockers.isNotEmpty()) add("kernel support: ${kernelBlockers.joinToString(", ")}")
+                if (permissionBlockers.isNotEmpty()) add("Shell 权限/SELinux 不足：${permissionBlockers.joinToString("、")}")
+                if (kernelBlockers.isNotEmpty()) add("内核不支持：${kernelBlockers.joinToString("、")}")
             }
-            if (reasons.isNotEmpty()) return "Blocked by " + reasons.joinToString("; ")
-            val missing = entries.filterNot { it.second.ok }.joinToString(", ") { (name, entry) ->
-                "$name (${entry.label})"
+            if (reasons.isNotEmpty()) return "已阻止：" + reasons.joinToString("；")
+            val missing = entries.filterNot { it.second.ok }.joinToString("、") { (name, entry) ->
+                "$name（${entry.label}）"
             }
-            return "Container prerequisites missing: $missing"
+            return "缺少容器运行条件：$missing"
         }
 
     companion object {
@@ -131,11 +131,11 @@ data class CapabilityMatrix(
                 uid = fields["uid"]?.toIntOrNull() ?: -1,
                 euid = fields["euid"]?.toIntOrNull() ?: -1,
                 gid = fields["gid"]?.toIntOrNull() ?: -1,
-                selinuxContext = fields["selinux"] ?: "unknown",
-                kernelArch = fields["kernel_arch"] ?: "unknown",
-                abiList = fields["abilist"] ?: "unknown",
-                zygote = fields["zygote"] ?: "unknown",
-                capabilitiesHex = fields["capeff"] ?: "unknown",
+                selinuxContext = fields["selinux"] ?: "未知",
+                kernelArch = fields["kernel_arch"] ?: "未知",
+                abiList = fields["abilist"] ?: "未知",
+                zygote = fields["zygote"] ?: "未知",
+                capabilitiesHex = fields["capeff"] ?: "未知",
                 hostSupportsAarch32 = fields["aarch32"] == "1",
                 unshareMount = entry("unshare_mount"),
                 unsharePid = entry("unshare_pid"),

@@ -40,7 +40,7 @@ class ROMRepository @Inject constructor(@ApplicationContext private val context:
         runCatching {
             val request = Request.Builder().url(MANIFEST_URL).build()
             val body = httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) error("HTTP ${response.code}")
+                if (!response.isSuccessful) error("网络请求失败（HTTP ${response.code}）")
                 response.body.string()
             }
             val manifest = json.decodeFromString<ROMManifest>(body)
@@ -68,7 +68,7 @@ class ROMRepository @Inject constructor(@ApplicationContext private val context:
 
             val request = Request.Builder().url(rom.downloadUrl).build()
             httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) error("HTTP ${response.code}")
+                if (!response.isSuccessful) error("网络请求失败（HTTP ${response.code}）")
                 val body = response.body
                 val totalBytes = body.contentLength().takeIf { it > 0 } ?: rom.sizeBytes
 
@@ -92,7 +92,7 @@ class ROMRepository @Inject constructor(@ApplicationContext private val context:
             if (!verifyFile(dest, rom.sha256)) {
                 dest.delete()
                 updateProgress(rom.id, 0L, rom.sizeBytes, ROMDownloadState.CORRUPTED)
-                error("SHA-256 verification failed for ${rom.id}")
+                error("SHA-256 校验失败：${rom.id}")
             }
 
             updateProgress(rom.id, rom.sizeBytes, rom.sizeBytes, ROMDownloadState.READY)
@@ -120,12 +120,12 @@ class ROMRepository @Inject constructor(@ApplicationContext private val context:
 
             context.contentResolver.openInputStream(sourceUri)?.use { input ->
                 dest.outputStream().buffered(BUFFER_SIZE).use { output -> input.copyTo(output, BUFFER_SIZE) }
-            } ?: error("Could not open the selected file")
+            } ?: error("无法打开所选文件")
 
             val entry = runCatching { readVromManifest(dest) }.getOrNull()
                 ?: run {
                     dest.delete()
-                    error("Not a valid .vrom file (missing or unreadable manifest.json)")
+                    error("不是有效的 .vrom 文件（缺少或无法读取 manifest.json）")
                 }
 
             val rom = ROMImage(
@@ -133,7 +133,7 @@ class ROMRepository @Inject constructor(@ApplicationContext private val context:
                 displayName = entry.displayName,
                 androidVersion = entry.androidVersion,
                 apiLevel = entry.apiLevel,
-                description = "Imported from device storage",
+                description = "从设备存储导入",
                 downloadUrl = "",
                 sha256 = hashFile(dest),
                 sizeBytes = dest.length(),
@@ -154,7 +154,7 @@ class ROMRepository @Inject constructor(@ApplicationContext private val context:
 
     private fun readVromManifest(vromFile: File): VromManifestEntry {
         ZipFile(vromFile).use { zip ->
-            val entry = zip.getEntry("manifest.json") ?: error("manifest.json not found in archive")
+            val entry = zip.getEntry("manifest.json") ?: error("压缩包中缺少 manifest.json")
             val text = zip.getInputStream(entry).bufferedReader().use { it.readText() }
             return json.decodeFromString(text)
         }

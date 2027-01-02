@@ -59,10 +59,10 @@ fun CreateInstanceScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("New Instance") },
+                title = { Text("新建实例") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
             )
@@ -85,7 +85,7 @@ fun CreateInstanceScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Text(
-                "Based on ${currentRom.displayName}",
+                "基于 ${currentRom.displayName}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -93,13 +93,13 @@ fun CreateInstanceScreen(
             OutlinedTextField(
                 value = name,
                 onValueChange = { vm.instanceName.value = it },
-                label = { Text("Instance name") },
+                label = { Text("实例名称") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
 
             Column {
-                Text("Icon", style = MaterialTheme.typography.labelLarge)
+                Text("图标", style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(emojiChoices) { choice ->
@@ -119,7 +119,7 @@ fun CreateInstanceScreen(
             }
 
             SliderSetting(
-                label = "RAM",
+                label = "内存",
                 value = ram,
                 valueLabel = "$ram MB",
                 range = 512f..4096f,
@@ -128,7 +128,7 @@ fun CreateInstanceScreen(
             )
 
             SliderSetting(
-                label = "Storage",
+                label = "存储空间",
                 value = storage,
                 valueLabel = "$storage MB",
                 range = 2048f..16384f,
@@ -137,9 +137,9 @@ fun CreateInstanceScreen(
             )
 
             SliderSetting(
-                label = "CPU Cores",
+                label = "CPU 核心",
                 value = cpuCores,
-                valueLabel = if (cpuCores == 0) "Unlimited" else "$cpuCores",
+                valueLabel = if (cpuCores == 0) "不限" else "$cpuCores",
                 range = 0f..8f,
                 step = 1,
                 onChange = { vm.selectedCpuCores.value = it },
@@ -152,9 +152,9 @@ fun CreateInstanceScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column {
-                        Text("Enable root", style = MaterialTheme.typography.labelLarge)
+                        Text("启用 Root", style = MaterialTheme.typography.labelLarge)
                         Text(
-                            "Grants Magisk/root inside this instance",
+                            "为实例开启 Magisk/Root 权限",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -182,7 +182,7 @@ fun CreateInstanceScreen(
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
                 }
-                Text("Create Instance")
+                Text("创建实例")
             }
         }
     }

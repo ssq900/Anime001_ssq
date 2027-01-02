@@ -26,6 +26,12 @@ class VMDisplayViewModel @Inject constructor(private val vmManager: VineVMManage
     var isBooting by mutableStateOf(false)
         private set
 
+    var status by mutableStateOf(VMStatus.STOPPED)
+        private set
+
+    var errorMessage by mutableStateOf<String?>(null)
+        private set
+
     private var instanceId: String? = null
     private var instanceHandle by mutableLongStateOf(0L)
     private var statusJob: Job? = null
@@ -33,8 +39,14 @@ class VMDisplayViewModel @Inject constructor(private val vmManager: VineVMManage
     fun attach(id: String) {
         instanceId = id
         statusJob = viewModelScope.launch {
-            vmManager.statusFlow(id).collect { status ->
-                isBooting = status == VMStatus.BOOTING
+            vmManager.statusFlow(id).collect { newStatus ->
+                status = newStatus
+                isBooting = newStatus == VMStatus.BOOTING
+                errorMessage = if (newStatus == VMStatus.ERROR) {
+                    vmManager.errorFor(id) ?: "实例启动或运行失败"
+                } else {
+                    null
+                }
             }
         }
     }

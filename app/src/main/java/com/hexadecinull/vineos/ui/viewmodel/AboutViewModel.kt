@@ -23,19 +23,19 @@ class AboutViewModel @Inject constructor(@ApplicationContext private val context
     private fun appSection() = AboutInfoSection(
         title = "VineOS",
         items = listOf(
-            AboutInfoItem("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"),
-            AboutInfoItem("Application ID", BuildConfig.APPLICATION_ID),
-            AboutInfoItem("Build type", "${BuildConfig.BUILD_TYPE}${if (BuildConfig.DEBUG) ", debuggable" else ""}"),
+            AboutInfoItem("版本", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"),
+            AboutInfoItem("应用 ID", BuildConfig.APPLICATION_ID),
+            AboutInfoItem("构建类型", "${BuildConfig.BUILD_TYPE}${if (BuildConfig.DEBUG) "，可调试" else ""}"),
         ),
     )
 
     private fun hostOsSection() = AboutInfoSection(
-        title = "Host Android",
+        title = "宿主 Android",
         items = listOf(
-            AboutInfoItem("Version", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"),
-            AboutInfoItem("Security patch", Build.VERSION.SECURITY_PATCH ?: "Unknown"),
-            AboutInfoItem("Build", Build.DISPLAY),
-            AboutInfoItem("Fingerprint", Build.FINGERPRINT),
+            AboutInfoItem("系统版本", "Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）"),
+            AboutInfoItem("安全补丁", Build.VERSION.SECURITY_PATCH ?: "未知"),
+            AboutInfoItem("构建号", Build.DISPLAY),
+            AboutInfoItem("指纹", Build.FINGERPRINT),
         ),
     )
 
@@ -48,23 +48,23 @@ class AboutViewModel @Inject constructor(@ApplicationContext private val context
         val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}"
         } else {
-            "Unknown (needs Android 12+)"
+            "未知（需要 Android 12+）"
         }
 
         return AboutInfoSection(
-            title = "Device",
+            title = "设备信息",
             items = listOf(
-                AboutInfoItem("Model", "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})"),
-                AboutInfoItem("SoC", soc),
-                AboutInfoItem("Board / hardware", "${Build.BOARD} / ${Build.HARDWARE}"),
+                AboutInfoItem("型号", "${Build.MANUFACTURER} ${Build.MODEL}（${Build.DEVICE}）"),
+                AboutInfoItem("处理器", soc),
+                AboutInfoItem("主板 / 硬件", "${Build.BOARD} / ${Build.HARDWARE}"),
                 AboutInfoItem("Bootloader", Build.BOOTLOADER),
-                AboutInfoItem("CPU cores", Runtime.getRuntime().availableProcessors().toString()),
-                AboutInfoItem("Total RAM", "$totalRamMb MB"),
-                AboutInfoItem("Screen", "${metrics.widthPixels}x${metrics.heightPixels} @ ${metrics.densityDpi}dpi"),
-                AboutInfoItem("Supported ABIs", Build.SUPPORTED_ABIS.joinToString(", ")),
-                AboutInfoItem("64-bit ABIs", Build.SUPPORTED_64_BIT_ABIS.joinToString(", ").ifBlank { "None" }),
-                AboutInfoItem("32-bit ABIs", Build.SUPPORTED_32_BIT_ABIS.joinToString(", ").ifBlank { "None" }),
-                AboutInfoItem("AArch32 execution", if (vmManager.hostSupports32bit) "Native" else "QEMU only"),
+                AboutInfoItem("CPU 核心数", Runtime.getRuntime().availableProcessors().toString()),
+                AboutInfoItem("总内存", "$totalRamMb MB"),
+                AboutInfoItem("屏幕", "${metrics.widthPixels}x${metrics.heightPixels} @ ${metrics.densityDpi}dpi"),
+                AboutInfoItem("支持的 ABI", Build.SUPPORTED_ABIS.joinToString(", ")),
+                AboutInfoItem("64 位 ABI", Build.SUPPORTED_64_BIT_ABIS.joinToString(", ").ifBlank { "无" }),
+                AboutInfoItem("32 位 ABI", Build.SUPPORTED_32_BIT_ABIS.joinToString(", ").ifBlank { "无" }),
+                AboutInfoItem("AArch32 执行", if (vmManager.hostSupports32bit) "原生" else "仅 QEMU"),
             ),
         )
     }

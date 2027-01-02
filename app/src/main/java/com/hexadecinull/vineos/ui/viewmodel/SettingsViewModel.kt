@@ -21,6 +21,10 @@ class SettingsViewModel @Inject constructor(private val prefs: AppPreferences, v
         aarch32 = runCatching { vmManager.hostSupports32bit }.getOrNull(),
     )
 
+    // null 表示 DataStore 尚未读取完成，避免已看过引导的用户启动时闪一下引导页
+    val onboardingCompleted: StateFlow<Boolean?> = prefs.onboardingCompleted
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     // No grace period on settings: sources are already-cached hot flows, so a rebuild on resubscribe is cheap
     val settings: StateFlow<AppSettings> = combine(
         prefs.dynamicColor,
@@ -45,6 +49,14 @@ class SettingsViewModel @Inject constructor(private val prefs: AppPreferences, v
         started = SharingStarted.WhileSubscribed(),
         initialValue = AppSettings(),
     )
+
+    fun completeOnboarding() {
+        viewModelScope.launch { prefs.setOnboardingCompleted(true) }
+    }
+
+    fun restartOnboarding() {
+        viewModelScope.launch { prefs.setOnboardingCompleted(false) }
+    }
 
     fun update(newSettings: AppSettings) {
         val current = settings.value

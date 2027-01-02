@@ -30,6 +30,7 @@ class AppPreferences @Inject constructor(@ApplicationContext private val context
         val DEFAULT_CPU_CORES = intPreferencesKey("default_cpu_cores")
         val SHOW_TECH_INFO = booleanPreferencesKey("show_tech_info")
         val ALLOW_ROOT = booleanPreferencesKey("allow_root_instances")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
 
     companion object {
@@ -66,6 +67,10 @@ class AppPreferences @Inject constructor(@ApplicationContext private val context
         .catchIO()
         .map { it[Keys.ALLOW_ROOT] ?: false }
 
+    val onboardingCompleted: Flow<Boolean> = store.data
+        .catchIO()
+        .map { it[Keys.ONBOARDING_COMPLETED] ?: false }
+
     suspend fun setDynamicColor(value: Boolean) = store.edit { it[Keys.DYNAMIC_COLOR] = value }
 
     suspend fun setKeepScreenOn(value: Boolean) = store.edit { it[Keys.KEEP_SCREEN_ON] = value }
@@ -79,6 +84,8 @@ class AppPreferences @Inject constructor(@ApplicationContext private val context
     suspend fun setShowTechInfo(value: Boolean) = store.edit { it[Keys.SHOW_TECH_INFO] = value }
 
     suspend fun setAllowRootInstances(value: Boolean) = store.edit { it[Keys.ALLOW_ROOT] = value }
+
+    suspend fun setOnboardingCompleted(value: Boolean) = store.edit { it[Keys.ONBOARDING_COMPLETED] = value }
 
     private fun Flow<Preferences>.catchIO() = catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
 }

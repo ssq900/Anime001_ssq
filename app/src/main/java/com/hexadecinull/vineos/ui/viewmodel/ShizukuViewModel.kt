@@ -40,7 +40,7 @@ class ShizukuViewModel @Inject constructor(private val shizukuManager: ShizukuMa
         viewModelScope.launch {
             shizukuManager.probeCapabilities().first().fold(
                 onSuccess = { _probeState.value = ProbeState.Done(it) },
-                onFailure = { _probeState.value = ProbeState.Failed(it.message ?: "Probe failed") },
+                onFailure = { _probeState.value = ProbeState.Failed(it.message ?: "能力探测失败") },
             )
         }
     }

@@ -33,6 +33,7 @@ fun InstanceCard(
     onStopClick: (VMInstance) -> Unit,
     onCardClick: (VMInstance) -> Unit,
     onDeleteClick: (VMInstance) -> Unit,
+    showTechnicalInfo: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -97,6 +98,16 @@ fun InstanceCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (showTechnicalInfo) {
+                    Text(
+                        text = "ROM ${instance.romId.take(8)} · 内存 ${instance.ramMb} MB · ${
+                            if (instance.cpuCores == 0) "自动核心" else "${instance.cpuCores} 核"
+                        }",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -121,7 +132,7 @@ fun InstanceCard(
                         ) {
                             Icon(
                                 Icons.Filled.PlayArrow,
-                                contentDescription = "Start ${instance.name}",
+                                contentDescription = "启动 ${instance.name}",
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -137,7 +148,7 @@ fun InstanceCard(
                         ) {
                             Icon(
                                 Icons.Filled.Stop,
-                                contentDescription = "Stop ${instance.name}",
+                                contentDescription = "停止 ${instance.name}",
                                 tint = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -153,26 +164,26 @@ fun InstanceCard(
                     ) {
                         Icon(
                             Icons.Filled.MoreVert,
-                            contentDescription = "More options",
+                            contentDescription = "更多选项",
                             modifier = Modifier.size(20.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                         DropdownMenuItem(
-                            text = { Text("View Details") },
+                            text = { Text("查看详情") },
                             onClick = {
                                 showMenu = false
                                 onCardClick(instance)
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                            text = { Text("删除", color = MaterialTheme.colorScheme.error) },
                             onClick = {
                                 showMenu = false
                                 onDeleteClick(instance)
                             },
-                            enabled = instance.status == VMStatus.STOPPED
+                            enabled = instance.status == VMStatus.STOPPED || instance.status == VMStatus.ERROR
                         )
                     }
                 }
@@ -198,7 +209,7 @@ private fun StatusChip(status: VMStatus, color: Color) {
 private fun SuChip() {
     Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(6.dp)) {
         Text(
-            text = "SU",
+            text = "Root",
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -217,9 +228,9 @@ fun VMStatus.toColor(): Color = when (this) {
 }
 
 fun VMStatus.displayName(): String = when (this) {
-    VMStatus.RUNNING -> "Running"
-    VMStatus.STOPPED -> "Stopped"
-    VMStatus.BOOTING -> "Booting…"
-    VMStatus.ERROR   -> "Error"
-    VMStatus.PAUSED  -> "Paused"
+    VMStatus.RUNNING -> "运行中"
+    VMStatus.STOPPED -> "已停止"
+    VMStatus.BOOTING -> "启动中…"
+    VMStatus.ERROR   -> "错误"
+    VMStatus.PAUSED  -> "已暂停"
 }

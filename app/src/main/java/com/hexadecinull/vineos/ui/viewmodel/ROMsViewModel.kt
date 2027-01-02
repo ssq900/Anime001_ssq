@@ -28,12 +28,17 @@ class ROMsViewModel @Inject constructor(private val romRepo: ROMRepository) : Vi
     private val _importError = MutableStateFlow<String?>(null)
     val importError: StateFlow<String?> = _importError.asStateFlow()
 
+    private val _manifestLoading = MutableStateFlow(true)
+    private val _manifestError = MutableStateFlow<String?>(null)
+
     // No grace period on uiState: sources are already-cached hot flows, so a rebuild on resubscribe is cheap
     val uiState: StateFlow<ROMsUiState> = combine(
         romRepo.roms,
         romRepo.downloadProgress,
-    ) { roms, progress ->
-        ROMsUiState(roms = roms, downloadProgress = progress, isLoading = false)
+        _manifestLoading,
+        _manifestError,
+    ) { roms, progress, loading, error ->
+        ROMsUiState(roms = roms, downloadProgress = progress, isLoading = loading, error = error)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(),
@@ -46,13 +51,18 @@ class ROMsViewModel @Inject constructor(private val romRepo: ROMRepository) : Vi
 
     fun fetchManifest() {
         viewModelScope.launch {
+            _manifestLoading.value = true
+            _manifestError.value = null
             romRepo.fetchManifest()
+                .onFailure { _manifestError.value = it.message ?: "获取 ROM 列表失败" }
+            _manifestLoading.value = false
         }
     }
 
     fun download(rom: ROMImage) {
         viewModelScope.launch {
             romRepo.download(rom, onProgress = {})
+                .onFailure { _importError.value = it.message ?: "下载失败" }
         }
     }
 
@@ -65,7 +75,7 @@ class ROMsViewModel @Inject constructor(private val romRepo: ROMRepository) : Vi
     fun importLocalRom(uri: Uri) {
         viewModelScope.launch {
             romRepo.importLocalRom(uri).onFailure { e ->
-                _importError.value = e.message ?: "Could not import that file"
+                _importError.value = e.message ?: "无法导入该文件"
             }
         }
     }

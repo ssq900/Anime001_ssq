@@ -85,7 +85,7 @@ class ShizukuManager @Inject constructor(@ApplicationContext private val context
         val args = runtimeArgs
         val pending = pendingRuntimeConnect
         if (pending != null && !pending.isCompleted) {
-            pending.complete(Result.failure(IllegalStateException("Shizuku runtime binding released")))
+            pending.complete(Result.failure(IllegalStateException("Shizuku 运行时服务绑定已释放")))
         }
         pendingRuntimeConnect = null
         runtimeConnection = null
@@ -99,7 +99,7 @@ class ShizukuManager @Inject constructor(@ApplicationContext private val context
     private fun invalidateRuntimeService() {
         val pending = pendingRuntimeConnect
         if (pending != null && !pending.isCompleted) {
-            pending.complete(Result.failure(IllegalStateException("Shizuku service disconnected")))
+            pending.complete(Result.failure(IllegalStateException("Shizuku 服务已断开")))
         }
         pendingRuntimeConnect = null
         runtimeConnection = null
@@ -115,7 +115,7 @@ class ShizukuManager @Inject constructor(@ApplicationContext private val context
             invalidateRuntimeService()
         }
         if (!isRuntimeAvailable()) {
-            throw IllegalStateException("Shizuku is not connected or not granted")
+            throw IllegalStateException("Shizuku 未连接或未授予权限")
         }
 
         val args = runtimeServiceArgs("shizuku_runtime")
@@ -130,7 +130,7 @@ class ShizukuManager @Inject constructor(@ApplicationContext private val context
             override fun onServiceDisconnected(name: ComponentName) {
                 runtimeService = null
                 if (!deferred.isCompleted) {
-                    deferred.complete(Result.failure(IllegalStateException("Shizuku runtime service disconnected")))
+                    deferred.complete(Result.failure(IllegalStateException("Shizuku 运行时服务已断开")))
                 }
             }
         }
@@ -140,11 +140,11 @@ class ShizukuManager @Inject constructor(@ApplicationContext private val context
         val bindResult = runCatching { Shizuku.bindUserService(args, connection) }
         if (bindResult.isFailure) {
             invalidateRuntimeService()
-            throw bindResult.exceptionOrNull() ?: IllegalStateException("bindUserService failed")
+            throw bindResult.exceptionOrNull() ?: IllegalStateException("绑定 Shizuku UserService 失败")
         }
 
         val result = withTimeoutOrNull(SERVICE_BIND_TIMEOUT_MS) { deferred.await() }
-            ?: Result.failure(IllegalStateException("Timed out binding Shizuku runtime service"))
+            ?: Result.failure(IllegalStateException("绑定 Shizuku 运行时服务超时"))
         if (pendingRuntimeConnect === deferred) pendingRuntimeConnect = null
         return result.getOrThrow()
     }
@@ -152,7 +152,7 @@ class ShizukuManager @Inject constructor(@ApplicationContext private val context
     // Runs the native namespace probe in the shell/root process Shizuku hosts, to answer directly whether this device's ADB-shell privilege level can do what the container engine needs, see docs/NOROOT_RESEARCH.md
     fun probeNamespaceSupport(): Flow<Result<NamespaceProbeResult>> = callbackFlow {
         if (!_status.value.isRunning || !_status.value.isGranted) {
-            trySend(Result.failure(IllegalStateException("Shizuku is not connected or not granted")))
+            trySend(Result.failure(IllegalStateException("Shizuku 未连接或未授予权限")))
             close()
             return@callbackFlow
         }
@@ -183,7 +183,7 @@ class ShizukuManager @Inject constructor(@ApplicationContext private val context
 
     fun probeCapabilities(): Flow<Result<CapabilityMatrix>> = callbackFlow {
         if (!_status.value.isRunning || !_status.value.isGranted) {
-            trySend(Result.failure(IllegalStateException("Shizuku is not connected or not granted")))
+            trySend(Result.failure(IllegalStateException("Shizuku 未连接或未授予权限")))
             close()
             return@callbackFlow
         }

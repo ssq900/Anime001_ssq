@@ -5,11 +5,14 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import dagger.hilt.android.HiltAndroidApp
+import java.util.Locale
 
 @HiltAndroidApp
 class VineApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // 应用语言固定为简体中文，确保日期/数字格式化与系统组件保持一致
+        Locale.setDefault(Locale.SIMPLIFIED_CHINESE)
         createNotificationChannels()
     }
 
@@ -19,20 +22,20 @@ class VineApplication : Application() {
             nm.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_VM_RUNNING,
-                    "Running VMs",
+                    "运行中的虚拟机",
                     NotificationManager.IMPORTANCE_LOW,
                 ).apply {
-                    description = "Shown while a VineOS virtual machine is active"
+                    description = "VineOS 虚拟机运行时显示的常驻通知"
                     setShowBadge(false)
                 },
             )
             nm.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ROM_DOWNLOAD,
-                    "ROM Downloads",
+                    "ROM 下载",
                     NotificationManager.IMPORTANCE_LOW,
                 ).apply {
-                    description = "Progress notifications for ROM image downloads"
+                    description = "ROM 镜像下载进度通知"
                     setShowBadge(false)
                 },
             )

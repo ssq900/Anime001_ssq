@@ -35,6 +35,11 @@ class HomeViewModel @Inject constructor(private val instanceRepo: InstanceReposi
 
     val hostSupports32bit: Boolean get() = vmManager.hostSupports32bit
 
+    // 由首页 Compose 生命周期驱动收集，避免在单元测试中触发未配置的共享流
+    suspend fun collectMessages() {
+        vmManager.messages.collect { errorFlow.value = it }
+    }
+
     fun launchInstance(instance: VMInstance) {
         viewModelScope.launch {
             instanceRepo.updateStatus(instance.id, VMStatus.BOOTING)

@@ -40,19 +40,19 @@ data class BottomNavItem(val screen: Screen, val label: String, val selectedIcon
 val bottomNavItems = listOf(
     BottomNavItem(
         screen = Screen.Home,
-        label = "Instances",
+        label = "实例",
         selectedIcon = Icons.Filled.Home,
         unselectedIcon = Icons.Outlined.Home,
     ),
     BottomNavItem(
         screen = Screen.ROMs,
-        label = "ROMs",
+        label = "ROM",
         selectedIcon = Icons.Filled.Storage,
         unselectedIcon = Icons.Outlined.Storage,
     ),
     BottomNavItem(
         screen = Screen.Settings,
-        label = "Settings",
+        label = "设置",
         selectedIcon = Icons.Filled.Settings,
         unselectedIcon = Icons.Outlined.Settings,
     ),

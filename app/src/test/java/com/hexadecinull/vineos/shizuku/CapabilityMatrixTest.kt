@@ -72,8 +72,8 @@ class CapabilityMatrixTest {
             readyWire.replace("mount_tmpfs_ok=1;mount_tmpfs_errno=0", "mount_tmpfs_ok=0;mount_tmpfs_errno=13"),
         )
         assertThat(blocked.containerReady).isFalse()
-        assertThat(blocked.permissionBlockers).contains("mount tmpfs")
-        assertThat(blocked.summary).contains("permission")
+        assertThat(blocked.permissionBlockers).contains("挂载 tmpfs")
+        assertThat(blocked.summary).contains("权限")
     }
 
     @Test
@@ -82,8 +82,8 @@ class CapabilityMatrixTest {
             readyWire.replace("unshare_combined_ok=1;unshare_combined_errno=0", "unshare_combined_ok=0;unshare_combined_errno=38"),
         )
         assertThat(matrix.unshareCombined.state).isEqualTo(CapabilityState.KERNEL_UNSUPPORTED)
-        assertThat(matrix.kernelBlockers).contains("unshare(combined)")
-        assertThat(matrix.summary).contains("kernel support")
+        assertThat(matrix.kernelBlockers).contains("unshare（组合命名空间）")
+        assertThat(matrix.summary).contains("内核")
     }
 
     @Test
@@ -92,6 +92,6 @@ class CapabilityMatrixTest {
             readyWire.replace("ashmem_ok=1;ashmem_errno=0", "ashmem_ok=0;ashmem_errno=2"),
         )
         assertThat(matrix.ashmem.state).isEqualTo(CapabilityState.MISSING)
-        assertThat(matrix.ashmem.label).contains("missing")
+        assertThat(matrix.ashmem.label).contains("不存在")
     }
 }
