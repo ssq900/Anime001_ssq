@@ -3,6 +3,7 @@
 #include "../utils/vine_utils.h"
 
 #include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -51,7 +52,7 @@ void Container::set_error(const std::string& message, int err) {
 Container::Container(ContainerConfig config) : config_(std::move(config)) {}
 
 Container::~Container() {
-    if (status_ == ContainerStatus::RUNNING || status_ == ContainerStatus::BOOTING) {
+    if (status_ == ContainerStatus::RUNNING || status_ == ContainerStatus::BOOTING || status_ == ContainerStatus::PAUSED) {
         VINE_LOGW("Container %s destroyed while running, force-killing", config_.instance_id.c_str());
         kill_now();
     }
@@ -120,6 +121,8 @@ bool Container::start() {
 
 void Container::stop(int timeout_ms) {
     if (init_pid_ > 0) {
+        // 暂停中的进程无法处理 SIGTERM，先恢复运行再优雅停止
+        if (status_ == ContainerStatus::PAUSED) kill(init_pid_, SIGCONT);
         terminate_gracefully(init_pid_, timeout_ms);
         init_pid_ = -1;
     }
@@ -127,6 +130,26 @@ void Container::stop(int timeout_ms) {
     teardown_mounts();
     if (framebuffer_fd_ >= 0) { close(framebuffer_fd_); framebuffer_fd_ = -1; }
     status_ = ContainerStatus::STOPPED;
+}
+
+bool Container::pause() {
+    if (init_pid_ <= 0 || status_ != ContainerStatus::RUNNING) return false;
+    if (kill(init_pid_, SIGSTOP) != 0) {
+        set_error("暂停实例失败", errno);
+        return false;
+    }
+    status_ = ContainerStatus::PAUSED;
+    return true;
+}
+
+bool Container::resume() {
+    if (init_pid_ <= 0 || status_ != ContainerStatus::PAUSED) return false;
+    if (kill(init_pid_, SIGCONT) != 0) {
+        set_error("恢复实例失败", errno);
+        return false;
+    }
+    status_ = ContainerStatus::RUNNING;
+    return true;
 }
 
 void Container::kill_now() {
@@ -408,7 +431,15 @@ bool Container::launch_init() {
             nullptr,
         };
 
-        if (has_hw_rc) {
+        if (config_.recovery_mode) {
+            if (has_hw_rc) {
+                const char* argv[] = { "/init", "androidboot.hardware=vine", "androidboot.selinux=permissive", "androidboot.mode=recovery", nullptr };
+                execve("/init", const_cast<char* const*>(argv), const_cast<char* const*>(envp));
+            } else {
+                const char* argv[] = { "/init", "androidboot.selinux=permissive", "androidboot.mode=recovery", nullptr };
+                execve("/init", const_cast<char* const*>(argv), const_cast<char* const*>(envp));
+            }
+        } else if (has_hw_rc) {
             const char* argv[] = { "/init", "androidboot.hardware=vine", "androidboot.selinux=permissive", nullptr };
             execve("/init", const_cast<char* const*>(argv), const_cast<char* const*>(envp));
         } else {
@@ -570,6 +601,20 @@ void NamespaceManager::stop_container(int64_t handle) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = containers_.find(handle);
     if (it != containers_.end()) it->second.stop();
+}
+
+bool NamespaceManager::pause_container(int64_t handle) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = containers_.find(handle);
+    if (it == containers_.end()) return false;
+    return it->second.pause();
+}
+
+bool NamespaceManager::resume_container(int64_t handle) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = containers_.find(handle);
+    if (it == containers_.end()) return false;
+    return it->second.resume();
 }
 
 void NamespaceManager::kill_container(int64_t handle) {

@@ -13,11 +13,20 @@ object VineRuntime {
 
     external fun createInstance(instanceId: String, romImagePath: String, storageMb: Int): String?
 
-    external fun startInstance(instanceId: String, instancePath: String, ramMb: Int, cpuCores: Int): Long
+    external fun startInstance(instanceId: String, instancePath: String, ramMb: Int, cpuCores: Int, recoveryMode: Boolean = false): Long
 
     external fun stopInstance(instanceHandle: Long)
 
     external fun killInstance(instanceHandle: Long)
+
+    external fun pauseInstance(instanceHandle: Long)
+
+    external fun resumeInstance(instanceHandle: Long)
+
+    // 返回 Guest 当前分辨率，未知时返回 0，由调用方回退到视图尺寸
+    external fun getGuestWidth(instanceHandle: Long): Int
+
+    external fun getGuestHeight(instanceHandle: Long): Int
 
     external fun getInstanceStatus(instanceHandle: Long): Int
 

@@ -159,6 +159,11 @@ fun ROMDetailScreen(
                     )
                     Text("下载中，$pct%", style = MaterialTheme.typography.labelSmall)
                 }
+                rom.downloadUrl.isBlank() -> Text(
+                    "该 ROM 尚未配置下载源，请从 ROM 页面右上角导入本地 system.img 或 ROM.zip 镜像。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 else -> Button(onClick = vm::download, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))

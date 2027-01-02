@@ -36,11 +36,11 @@ class InstanceDetailViewModel @Inject constructor(private val instanceRepo: Inst
         instanceIdFlow.value = id
     }
 
-    fun launch(instance: VMInstance) {
+    fun launch(instance: VMInstance, recoveryMode: Boolean = false) {
         viewModelScope.launch {
             instanceRepo.updateStatus(instance.id, VMStatus.BOOTING)
             instanceRepo.touchLastUsed(instance.id)
-            vmManager.startInstance(instance)
+            vmManager.startInstance(instance, recoveryMode)
         }
     }
 
@@ -49,6 +49,14 @@ class InstanceDetailViewModel @Inject constructor(private val instanceRepo: Inst
             vmManager.stopInstance(instance)
             instanceRepo.updateStatus(instance.id, VMStatus.STOPPED)
         }
+    }
+
+    fun pause(instance: VMInstance) {
+        vmManager.pauseInstance(instance.id)
+    }
+
+    fun resume(instance: VMInstance) {
+        vmManager.resumeInstance(instance.id)
     }
 
     fun delete(instance: VMInstance) {

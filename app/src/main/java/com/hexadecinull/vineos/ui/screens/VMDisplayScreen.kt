@@ -1,8 +1,13 @@
 package com.hexadecinull.vineos.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -15,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Square
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,10 +30,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.hexadecinull.vineos.data.models.VMStatus
+import com.hexadecinull.vineos.service.FloatingVmService
 import com.hexadecinull.vineos.ui.viewmodel.VMDisplayViewModel
 
 @Composable
@@ -35,6 +43,15 @@ fun VMDisplayScreen(instanceId: String, onBack: () -> Unit, modifier: Modifier =
     DisposableEffect(instanceId) {
         vm.attach(instanceId)
         onDispose { vm.detach() }
+    }
+
+    val context = LocalContext.current
+    val overlayPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (Settings.canDrawOverlays(context)) {
+            vm.detachSurfaceForFloating()
+            FloatingVmService.start(context, instanceId)
+            onBack()
+        }
     }
 
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
@@ -54,6 +71,25 @@ fun VMDisplayScreen(instanceId: String, onBack: () -> Unit, modifier: Modifier =
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 16.dp),
         )
+
+        FilledTonalButton(
+            onClick = {
+                if (Settings.canDrawOverlays(context)) {
+                    vm.detachSurfaceForFloating()
+                    FloatingVmService.start(context, instanceId)
+                    onBack()
+                } else {
+                    overlayPermissionLauncher.launch(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
+                    )
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 12.dp, end = 12.dp),
+        ) {
+            Text("悬浮窗")
+        }
 
         when {
             vm.isBooting -> FullScreenOverlay {

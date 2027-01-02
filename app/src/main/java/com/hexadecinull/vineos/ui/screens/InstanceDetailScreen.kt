@@ -1,5 +1,10 @@
 package com.hexadecinull.vineos.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -18,12 +23,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hexadecinull.vineos.data.models.VMStatus
+import com.hexadecinull.vineos.service.FloatingVmService
 import com.hexadecinull.vineos.ui.components.displayName
 import com.hexadecinull.vineos.ui.viewmodel.InstanceDetailViewModel
 import java.text.DateFormat
@@ -38,11 +45,35 @@ fun InstanceDetailScreen(
     onLaunch: (String) -> Unit,
     onDeleted: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenRecovery: (String) -> Unit = {},
+    onOpenDeviceMapping: (String) -> Unit = {},
+    onOpenSnapshots: (String) -> Unit = {},
+    onOpenSystemTrim: (String) -> Unit = {},
+    onOpenAdb: (String) -> Unit = {},
     vm: InstanceDetailViewModel = hiltViewModel(),
 ) {
     val uiState by vm.uiState.collectAsStateWithLifecycle()
     var showDiagnostics by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var pendingFloatingId by remember { mutableStateOf<String?>(null) }
+    val overlayPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val id = pendingFloatingId
+        pendingFloatingId = null
+        if (id != null && Settings.canDrawOverlays(context)) {
+            FloatingVmService.start(context, id)
+        }
+    }
+    val startFloating: (String) -> Unit = { id ->
+        if (Settings.canDrawOverlays(context)) {
+            FloatingVmService.start(context, id)
+        } else {
+            pendingFloatingId = id
+            overlayPermissionLauncher.launch(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
+            )
+        }
+    }
 
     LaunchedEffect(instanceId) { vm.load(instanceId) }
 
@@ -119,6 +150,50 @@ fun InstanceDetailScreen(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 ) {
                     Icon(Icons.Filled.Delete, contentDescription = "删除")
+                }
+            }
+
+            when (instance.status) {
+                VMStatus.RUNNING -> OutlinedButton(
+                    onClick = { vm.pause(instance) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("暂停实例（SIGSTOP）")
+                }
+                VMStatus.PAUSED -> Button(
+                    onClick = { vm.resume(instance) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("恢复运行（SIGCONT）")
+                }
+                else -> Unit
+            }
+
+            if (instance.status == VMStatus.RUNNING || instance.status == VMStatus.PAUSED) {
+                OutlinedButton(
+                    onClick = { startFloating(instance.id) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("悬浮窗运行（可自由拖动缩放）")
+                }
+            }
+
+            Text("实例功能", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onOpenRecovery(instance.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Recovery 刷机与 Root")
+                }
+                OutlinedButton(onClick = { onOpenDeviceMapping(instance.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("九项设备映射")
+                }
+                OutlinedButton(onClick = { onOpenSystemTrim(instance.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("系统组件精简（APK / APEX）")
+                }
+                OutlinedButton(onClick = { onOpenSnapshots(instance.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("快照保存与一键回滚")
+                }
+                OutlinedButton(onClick = { onOpenAdb(instance.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("ADB 直连调试")
                 }
             }
 

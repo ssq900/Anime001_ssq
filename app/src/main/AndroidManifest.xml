@@ -24,6 +24,9 @@
     <!-- Keeps CPU awake during boot of VM -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- 悬浮窗运行虚拟机画面 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <!-- Required for vibration feedback in the UI -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
@@ -62,6 +65,17 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Virtual Machine runtime service for VineOS guest instances" />
+        </service>
+
+        <!-- 悬浮窗前台服务：在其他应用上方显示并操作虚拟机画面 -->
+        <service
+            android:name=".service.FloatingVmService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            tools:targetApi="s">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating window display for running VineOS guest instances" />
         </service>
 
         <!-- Required by the Shizuku API for the binder-transfer handshake, harmless if Shizuku/Sui is never installed -->

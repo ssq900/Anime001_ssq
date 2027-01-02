@@ -36,8 +36,10 @@ import androidx.navigation.compose.rememberNavController
 import com.hexadecinull.vineos.ui.navigation.Screen
 import com.hexadecinull.vineos.ui.navigation.bottomNavItems
 import com.hexadecinull.vineos.ui.screens.AboutScreen
+import com.hexadecinull.vineos.ui.screens.AdbDebugScreen
 import com.hexadecinull.vineos.ui.screens.AppSettings
 import com.hexadecinull.vineos.ui.screens.CreateInstanceScreen
+import com.hexadecinull.vineos.ui.screens.DeviceMappingScreen
 import com.hexadecinull.vineos.ui.screens.HomeScreen
 import com.hexadecinull.vineos.ui.screens.InstanceDetailScreen
 import com.hexadecinull.vineos.ui.screens.LicenseDetailScreen
@@ -45,7 +47,10 @@ import com.hexadecinull.vineos.ui.screens.LicensesScreen
 import com.hexadecinull.vineos.ui.screens.OnboardingScreen
 import com.hexadecinull.vineos.ui.screens.ROMDetailScreen
 import com.hexadecinull.vineos.ui.screens.ROMsScreen
+import com.hexadecinull.vineos.ui.screens.RecoveryScreen
 import com.hexadecinull.vineos.ui.screens.SettingsScreen
+import com.hexadecinull.vineos.ui.screens.SnapshotScreen
+import com.hexadecinull.vineos.ui.screens.SystemTrimScreen
 import com.hexadecinull.vineos.ui.screens.VMDisplayScreen
 import com.hexadecinull.vineos.ui.theme.VineOSTheme
 import com.hexadecinull.vineos.ui.viewmodel.AboutViewModel
@@ -221,6 +226,57 @@ fun VineOSApp(
                     onBack = { navController.popBackStack() },
                     onLaunch = { navController.navigate(Screen.VMDisplay.createRoute(it)) },
                     onDeleted = { navController.popBackStack() },
+                    onOpenRecovery = { navController.navigate(Screen.Recovery.createRoute(it)) },
+                    onOpenDeviceMapping = { navController.navigate(Screen.DeviceMapping.createRoute(it)) },
+                    onOpenSnapshots = { navController.navigate(Screen.Snapshots.createRoute(it)) },
+                    onOpenSystemTrim = { navController.navigate(Screen.SystemTrim.createRoute(it)) },
+                    onOpenAdb = { navController.navigate(Screen.AdbDebug.createRoute(it)) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            composable(Screen.Recovery.route) { back ->
+                val id = back.arguments?.getString("instanceId") ?: return@composable
+                RecoveryScreen(
+                    instanceId = id,
+                    onBack = { navController.popBackStack() },
+                    onOpenDisplay = { navController.navigate(Screen.VMDisplay.createRoute(it)) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            composable(Screen.DeviceMapping.route) { back ->
+                val id = back.arguments?.getString("instanceId") ?: return@composable
+                DeviceMappingScreen(
+                    instanceId = id,
+                    onBack = { navController.popBackStack() },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            composable(Screen.Snapshots.route) { back ->
+                val id = back.arguments?.getString("instanceId") ?: return@composable
+                SnapshotScreen(
+                    instanceId = id,
+                    onBack = { navController.popBackStack() },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            composable(Screen.SystemTrim.route) { back ->
+                val id = back.arguments?.getString("instanceId") ?: return@composable
+                SystemTrimScreen(
+                    instanceId = id,
+                    onBack = { navController.popBackStack() },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            composable(Screen.AdbDebug.route) { back ->
+                val id = back.arguments?.getString("instanceId") ?: return@composable
+                AdbDebugScreen(
+                    instanceId = id,
+                    onBack = { navController.popBackStack() },
                     modifier = Modifier.fillMaxSize(),
                 )
             }

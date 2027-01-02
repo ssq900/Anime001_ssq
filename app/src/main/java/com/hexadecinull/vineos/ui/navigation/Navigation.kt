@@ -28,6 +28,21 @@ sealed class Screen(val route: String) {
     data object VMDisplay : Screen("vm_display/{instanceId}") {
         fun createRoute(instanceId: String) = "vm_display/$instanceId"
     }
+    data object Recovery : Screen("recovery/{instanceId}") {
+        fun createRoute(instanceId: String) = "recovery/$instanceId"
+    }
+    data object DeviceMapping : Screen("device_mapping/{instanceId}") {
+        fun createRoute(instanceId: String) = "device_mapping/$instanceId"
+    }
+    data object Snapshots : Screen("snapshots/{instanceId}") {
+        fun createRoute(instanceId: String) = "snapshots/$instanceId"
+    }
+    data object SystemTrim : Screen("system_trim/{instanceId}") {
+        fun createRoute(instanceId: String) = "system_trim/$instanceId"
+    }
+    data object AdbDebug : Screen("adb_debug/{instanceId}") {
+        fun createRoute(instanceId: String) = "adb_debug/$instanceId"
+    }
     data object About : Screen("about")
     data object Licenses : Screen("licenses")
     data object LicenseDetail : Screen("license/{libraryIndex}") {

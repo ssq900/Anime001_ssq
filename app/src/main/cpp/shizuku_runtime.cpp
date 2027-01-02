@@ -36,7 +36,7 @@ JNIEXPORT jlong JNICALL
 Java_com_hexadecinull_vineos_shizuku_VineShizukuService_nativeStartInstance(
         JNIEnv* env, jobject,
         jstring j_instance_id, jint rootfs_image_fd, jint ram_mb, jint cpu_cores,
-        jboolean needs_qemu, jstring j_qemu_path) {
+        jboolean needs_qemu, jstring j_qemu_path, jboolean recovery_mode) {
     const std::string id = jstring_to_std(env, j_instance_id);
     const std::string qemu_path = jstring_to_std(env, j_qemu_path);
     auto& mgr = vine::NamespaceManager::instance();
@@ -56,6 +56,7 @@ Java_com_hexadecinull_vineos_shizuku_VineShizukuService_nativeStartInstance(
     cfg.cpu_cores = (int)cpu_cores;
     cfg.needs_qemu_32bit = needs_qemu == JNI_TRUE && !qemu_path.empty();
     cfg.qemu_arm_path = qemu_path;
+    cfg.recovery_mode = recovery_mode == JNI_TRUE;
 
     int64_t handle = mgr.start_container(cfg);
     VINE_LOGI("Shizuku startInstance(%s) → handle=%lld", id.c_str(), (long long)handle);
@@ -105,6 +106,18 @@ Java_com_hexadecinull_vineos_shizuku_VineShizukuService_nativeOpenGuestDevice(
         VINE_LOGE_ERRNO(("openGuestDevice(" + path + ")").c_str());
     }
     return (jint)fd;
+}
+
+JNIEXPORT void JNICALL
+Java_com_hexadecinull_vineos_shizuku_VineShizukuService_nativePauseInstance(
+        JNIEnv*, jobject, jlong handle) {
+    vine::NamespaceManager::instance().pause_container((int64_t)handle);
+}
+
+JNIEXPORT void JNICALL
+Java_com_hexadecinull_vineos_shizuku_VineShizukuService_nativeResumeInstance(
+        JNIEnv*, jobject, jlong handle) {
+    vine::NamespaceManager::instance().resume_container((int64_t)handle);
 }
 
 JNIEXPORT void JNICALL

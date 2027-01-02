@@ -5,12 +5,14 @@ import android.os.ParcelFileDescriptor
 import androidx.annotation.Keep
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 // Instantiated by Shizuku's server inside the shell (ADB) or root process, not VineOS's own app process; both constructors and System.loadLibrary must stay reachable after ProGuard, hence @Keep
 @Keep
 class VineShizukuService : IVineShizukuService.Stub {
     private var nativeLibDir: String = ""
     private var runtimeInitialized = false
+    private val instanceMounts = ConcurrentHashMap<Long, File>()
 
     constructor() : super()
 
@@ -43,6 +45,7 @@ class VineShizukuService : IVineShizukuService.Stub {
         cpuCores: Int,
         needsQemu: Boolean,
         qemuArm: ParcelFileDescriptor?,
+        recoveryMode: Boolean,
     ): Long {
         val id = instanceId?.takeIf { INSTANCE_ID.matches(it) }
             ?: throw IllegalArgumentException("无效的实例 ID")
@@ -67,10 +70,12 @@ class VineShizukuService : IVineShizukuService.Stub {
                 cpuCores,
                 needsQemu && qemuPath.isNotEmpty(),
                 qemuPath,
+                recoveryMode,
             )
             if (handle == 0L) {
                 throw IllegalStateException("容器 $id 启动失败，请运行能力探测查看详细诊断")
             }
+            instanceMounts[handle] = mountDir
             return handle
         } finally {
             runCatching { rootfsImage.close() }
@@ -80,10 +85,31 @@ class VineShizukuService : IVineShizukuService.Stub {
 
     override fun stopInstance(handle: Long) {
         nativeStopInstance(handle)
+        instanceMounts.remove(handle)
     }
 
     override fun killInstance(handle: Long) {
         nativeKillInstance(handle)
+        instanceMounts.remove(handle)
+    }
+
+    override fun pauseInstance(handle: Long) {
+        nativePauseInstance(handle)
+    }
+
+    override fun resumeInstance(handle: Long) {
+        nativeResumeInstance(handle)
+    }
+
+    override fun scanSystemComponents(handle: Long): String {
+        val mountDir = instanceMounts[handle] ?: return ""
+        return SystemComponents.format(SystemComponents.scan(mountDir))
+    }
+
+    override fun setSystemComponentEnabled(handle: Long, relativePath: String?, enabled: Boolean): Boolean {
+        val mountDir = instanceMounts[handle] ?: return false
+        if (relativePath == null) return false
+        return SystemComponents.toggle(mountDir, relativePath, enabled)
     }
 
     override fun getInstanceStatus(handle: Long): Int = nativeGetInstanceStatus(handle)
@@ -143,11 +169,16 @@ class VineShizukuService : IVineShizukuService.Stub {
         cpuCores: Int,
         needsQemu: Boolean,
         qemuPath: String,
+        recoveryMode: Boolean,
     ): Long
 
     private external fun nativeStopInstance(handle: Long)
 
     private external fun nativeKillInstance(handle: Long)
+
+    private external fun nativePauseInstance(handle: Long)
+
+    private external fun nativeResumeInstance(handle: Long)
 
     private external fun nativeGetInstanceStatus(handle: Long): Int
 

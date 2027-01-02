@@ -78,7 +78,8 @@ Java_com_hexadecinull_vineos_native_VineRuntime_createInstance(
 JNIEXPORT jlong JNICALL
 Java_com_hexadecinull_vineos_native_VineRuntime_startInstance(
         JNIEnv* env, jobject,
-        jstring j_instance_id, jstring j_instance_path, jint ram_mb, jint cpu_cores) {
+        jstring j_instance_id, jstring j_instance_path, jint ram_mb, jint cpu_cores,
+        jboolean recovery_mode) {
     const std::string id = j2s(env, j_instance_id);
     const std::string path = j2s(env, j_instance_path);
     auto& mgr = vine::NamespaceManager::instance();
@@ -102,6 +103,7 @@ Java_com_hexadecinull_vineos_native_VineRuntime_startInstance(
     cfg.cpu_cores = (int)cpu_cores;
     cfg.needs_qemu_32bit = needs_qemu && !qemu_path.empty();
     cfg.qemu_arm_path = qemu_path;
+    cfg.recovery_mode = recovery_mode == JNI_TRUE;
 
     int64_t handle = mgr.start_container(cfg);
     if (handle == 0) return 0;
@@ -130,6 +132,34 @@ Java_com_hexadecinull_vineos_native_VineRuntime_killInstance(
         JNIEnv*, jobject, jlong handle) {
     g_runtimes.erase((int64_t)handle);
     vine::NamespaceManager::instance().kill_container((int64_t)handle);
+}
+
+JNIEXPORT void JNICALL
+Java_com_hexadecinull_vineos_native_VineRuntime_pauseInstance(
+        JNIEnv*, jobject, jlong handle) {
+    vine::NamespaceManager::instance().pause_container((int64_t)handle);
+}
+
+JNIEXPORT void JNICALL
+Java_com_hexadecinull_vineos_native_VineRuntime_resumeInstance(
+        JNIEnv*, jobject, jlong handle) {
+    vine::NamespaceManager::instance().resume_container((int64_t)handle);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_hexadecinull_vineos_native_VineRuntime_getGuestWidth(
+        JNIEnv*, jobject, jlong handle) {
+    auto it = g_runtimes.find((int64_t)handle);
+    if (it == g_runtimes.end() || !it->second.fb || !it->second.fb->is_open()) return 0;
+    return (jint)it->second.fb->guest_width();
+}
+
+JNIEXPORT jint JNICALL
+Java_com_hexadecinull_vineos_native_VineRuntime_getGuestHeight(
+        JNIEnv*, jobject, jlong handle) {
+    auto it = g_runtimes.find((int64_t)handle);
+    if (it == g_runtimes.end() || !it->second.fb || !it->second.fb->is_open()) return 0;
+    return (jint)it->second.fb->guest_height();
 }
 
 JNIEXPORT jint JNICALL

@@ -9,7 +9,7 @@ interface IVineShizukuService {
     String probeCapabilities() = 3;
 
     // Container lifecycle executes in the shell/root process; rootfsImage and qemuArm are passed as open FDs because the shell UID cannot traverse app-private storage
-    long startInstance(String instanceId, in ParcelFileDescriptor rootfsImage, int ramMb, int cpuCores, boolean needsQemu, in ParcelFileDescriptor qemuArm) = 4;
+    long startInstance(String instanceId, in ParcelFileDescriptor rootfsImage, int ramMb, int cpuCores, boolean needsQemu, in ParcelFileDescriptor qemuArm, boolean recoveryMode) = 4;
     void stopInstance(long handle) = 5;
     void killInstance(long handle) = 6;
     int getInstanceStatus(long handle) = 7;
@@ -20,4 +20,10 @@ interface IVineShizukuService {
     ParcelFileDescriptor openUinput(long handle) = 10;
 
     void shutdown() = 11;
+
+    // 暂停/恢复（SIGSTOP/SIGCONT）与系统组件精简（APK/APEX 重命名禁用）
+    void pauseInstance(long handle) = 12;
+    void resumeInstance(long handle) = 13;
+    String scanSystemComponents(long handle) = 14;
+    boolean setSystemComponentEnabled(long handle, String relativePath, boolean enabled) = 15;
 }

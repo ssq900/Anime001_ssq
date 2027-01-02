@@ -3,6 +3,7 @@ package com.hexadecinull.vineos.ui.screens
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -29,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
@@ -42,7 +45,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +77,15 @@ fun ROMsScreen(
 ) {
     val hostAbis = remember { AbiCompat.currentHostAbis() }
     val snackbarHostState = remember { SnackbarHostState() }
+    var selectedDistro by remember { mutableStateOf("全部") }
+    val distros = remember { listOf("全部", "AOSP", "LineageOS", "PixelOS", "本地导入") }
+    val filteredRoms = roms.filter { rom ->
+        when (selectedDistro) {
+            "全部" -> true
+            "本地导入" -> rom.isLocal
+            else -> rom.displayName.startsWith(selectedDistro)
+        }
+    }
     val pickRomLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(onImportRom)
     }
@@ -88,7 +103,7 @@ fun ROMsScreen(
                 title = { Text("ROM") },
                 actions = {
                     IconButton(onClick = { pickRomLauncher.launch(arrayOf("*/*")) }) {
-                        Icon(Icons.Outlined.FileOpen, contentDescription = "从存储导入 .vrom 文件")
+                        Icon(Icons.Outlined.FileOpen, contentDescription = "从存储导入 .vrom / system.img / ROM.zip")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -139,14 +154,30 @@ fun ROMsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    distros.forEach { distro ->
+                        FilterChip(
+                            selected = selectedDistro == distro,
+                            onClick = { selectedDistro = distro },
+                            label = { Text(distro) },
+                        )
+                    }
+                }
+            }
+            item {
                 Text(
-                    text = "可用 ROM",
+                    text = "可用 ROM（${filteredRoms.size}）· Android 10 至 17",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 4.dp),
                 )
             }
-            items(roms, key = { it.id }) { rom ->
+            items(filteredRoms, key = { it.id }) { rom ->
                 ROMCard(
                     rom = rom,
                     hostAbis = hostAbis,
@@ -219,6 +250,7 @@ private fun ROMCard(rom: ROMImage, hostAbis: List<String>, progress: DownloadPro
                         rom.supportedAbis.forEach { abi -> ROMFeatureChip(label = abi) }
                         ROMSizeChip(bytes = rom.sizeBytes)
                         if (rom.isLocal) ROMLocalChip()
+                        if (!rom.isDownloaded && !rom.isLocal && rom.downloadUrl.isBlank()) ROMNoSourceChip()
                         when (runMode) {
                             AbiCompat.RunMode.QEMU -> ROMQemuChip()
                             AbiCompat.RunMode.UNAVAILABLE -> ROMUnavailableChip()
@@ -240,7 +272,10 @@ private fun ROMCard(rom: ROMImage, hostAbis: List<String>, progress: DownloadPro
                     }
                     progress?.state == ROMDownloadState.DOWNLOADING -> {}
                     else -> {
-                        FilledTonalIconButton(onClick = onDownload) {
+                        FilledTonalIconButton(
+                            onClick = onDownload,
+                            enabled = rom.downloadUrl.isNotBlank(),
+                        ) {
                             Icon(Icons.Filled.Download, contentDescription = "下载 ${rom.displayName}")
                         }
                     }
@@ -294,6 +329,7 @@ private fun ROMFeatureChip(label: String) {
 @Composable
 private fun ROMSizeChip(bytes: Long) {
     val label = when {
+        bytes <= 0L -> "在线"
         bytes >= 1_073_741_824L -> "%.1f GB".format(bytes / 1_073_741_824.0)
         bytes >= 1_048_576L -> "%.0f MB".format(bytes / 1_048_576.0)
         else -> "$bytes B"
@@ -322,6 +358,21 @@ private fun ROMLocalChip() {
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+    }
+}
+
+@Composable
+private fun ROMNoSourceChip() {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(6.dp),
+    ) {
+        Text(
+            text = "待配置下载源",
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

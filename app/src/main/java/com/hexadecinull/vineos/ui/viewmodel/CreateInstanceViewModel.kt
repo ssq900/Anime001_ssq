@@ -10,8 +10,11 @@ import com.hexadecinull.vineos.data.repository.InstanceRepository
 import com.hexadecinull.vineos.data.repository.ROMRepository
 import com.hexadecinull.vineos.native.VineRuntime
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.File
 import java.util.UUID
+import java.util.zip.ZipFile
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed class CreateInstanceState {
     data object Idle : CreateInstanceState()
@@ -98,6 +102,10 @@ class CreateInstanceViewModel @Inject constructor(
                 return@launch
             }
 
+            withContext(Dispatchers.IO) {
+                prepareRootfs(selectedRom, instancePath)
+            }
+
             val instance = VMInstance(
                 id = instanceId,
                 name = name,
@@ -119,5 +127,30 @@ class CreateInstanceViewModel @Inject constructor(
 
     fun resetState() {
         stateFlow.value = CreateInstanceState.Idle
+    }
+
+    // 将本地导入的 system.img / ROM.zip / .vrom 中的镜像准备为容器需要的 rootfs.img
+    private fun prepareRootfs(rom: ROMImage, instancePath: String) {
+        val rootfs = File(instancePath, "rootfs.img")
+        if (rootfs.isFile && rootfs.length() > 0L) return
+        val source = rom.localPath?.let { File(it) } ?: return
+        if (!source.isFile) return
+        when (source.extension.lowercase()) {
+            "img" -> runCatching { source.copyTo(rootfs, overwrite = true) }
+            "vrom", "zip" -> runCatching {
+                ZipFile(source).use { zip ->
+                    val entry = zip.getEntry("rootfs.img")
+                        ?: zip.getEntry("system.img")
+                        ?: zip.entries().asSequence().firstOrNull {
+                            it.name.endsWith("/rootfs.img") || it.name.endsWith("/system.img")
+                        }
+                    if (entry != null) {
+                        zip.getInputStream(entry).use { input ->
+                            rootfs.outputStream().buffered().use { output -> input.copyTo(output) }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

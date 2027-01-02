@@ -7,12 +7,14 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.hexadecinull.vineos.data.models.AbiCompat
 import com.hexadecinull.vineos.data.models.ROMImage
+import com.hexadecinull.vineos.data.models.SystemComponent
 import com.hexadecinull.vineos.data.models.VMInstance
 import com.hexadecinull.vineos.data.models.VMStatus
 import com.hexadecinull.vineos.data.repository.InstanceRepository
 import com.hexadecinull.vineos.native.VineRuntime
 import com.hexadecinull.vineos.service.VineService
 import com.hexadecinull.vineos.shizuku.ShizukuManager
+import com.hexadecinull.vineos.shizuku.SystemComponents
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -42,7 +44,7 @@ class VineVMManager @Inject constructor(
 
     private enum class RuntimeBackend { LOCAL, SHIZUKU }
 
-    private data class RunningInstance(val handle: Long, val backend: RuntimeBackend, var displayHandle: Long = 0L)
+    private data class RunningInstance(val handle: Long, val backend: RuntimeBackend, val storagePath: String, var displayHandle: Long = 0L)
 
     private val running = ConcurrentHashMap<String, RunningInstance>()
     private val statusFlows = ConcurrentHashMap<String, MutableStateFlow<VMStatus>>()
@@ -79,7 +81,7 @@ class VineVMManager @Inject constructor(
 
     fun errorFor(instanceId: String): String? = errorMessages[instanceId]
 
-    fun startInstance(instance: VMInstance) {
+    fun startInstance(instance: VMInstance, recoveryMode: Boolean = false) {
         val flow = statusFlows.getOrPut(instance.id) { MutableStateFlow(VMStatus.STOPPED) }
         flow.value = VMStatus.BOOTING
         errorMessages.remove(instance.id)
@@ -95,10 +97,10 @@ class VineVMManager @Inject constructor(
             val useShizuku = shizukuManager.isRuntimeAvailable()
             val backend = if (useShizuku) RuntimeBackend.SHIZUKU else RuntimeBackend.LOCAL
             val handle = if (useShizuku) {
-                startViaShizuku(instance)
+                startViaShizuku(instance, recoveryMode)
             } else {
                 Log.w(TAG, "Shizuku runtime unavailable, starting ${instance.id} with local app-UID runtime")
-                startLocal(instance)
+                startLocal(instance, recoveryMode)
             }
 
             if (handle == 0L) {
@@ -109,19 +111,20 @@ class VineVMManager @Inject constructor(
                 return@launch
             }
 
-            running[instance.id] = RunningInstance(handle = handle, backend = backend)
+            running[instance.id] = RunningInstance(handle = handle, backend = backend, storagePath = instance.storagePath)
             flow.value = VMStatus.RUNNING
             instanceRepo.updateStatus(instance.id, VMStatus.RUNNING)
             monitorInstance(instance.id, handle, flow, backend)
         }
     }
 
-    private fun startLocal(instance: VMInstance): Long {
+    private fun startLocal(instance: VMInstance, recoveryMode: Boolean): Long {
         val handle = VineRuntime.startInstance(
             instanceId = instance.id,
             instancePath = instance.storagePath,
             ramMb = instance.ramMb,
             cpuCores = instance.cpuCores,
+            recoveryMode = recoveryMode,
         )
         if (handle == 0L) {
             errorMessages[instance.id] = "本地容器启动失败：应用 UID 没有挂载/命名空间权限"
@@ -129,7 +132,7 @@ class VineVMManager @Inject constructor(
         return handle
     }
 
-    private suspend fun startViaShizuku(instance: VMInstance): Long {
+    private suspend fun startViaShizuku(instance: VMInstance, recoveryMode: Boolean): Long {
         val rootfs = File(instance.storagePath, "rootfs.img")
         if (!rootfs.isFile) {
             errorMessages[instance.id] = "未找到系统镜像 rootfs.img：${rootfs.absolutePath}"
@@ -151,7 +154,15 @@ class VineVMManager @Inject constructor(
 
         val result = try {
             shizukuManager.withRuntimeService { service ->
-                service.startInstance(instance.id, rootfsPfd, instance.ramMb, instance.cpuCores, needsQemu, qemuPfd)
+                service.startInstance(
+                    instance.id,
+                    rootfsPfd,
+                    instance.ramMb,
+                    instance.cpuCores,
+                    needsQemu,
+                    qemuPfd,
+                    recoveryMode,
+                )
             }
         } finally {
             runCatching { rootfsPfd.close() }
@@ -200,6 +211,58 @@ class VineVMManager @Inject constructor(
             statusFlows[instanceId]?.value = VMStatus.STOPPED
             instanceRepo.updateStatus(instanceId, VMStatus.STOPPED)
             stopServiceIfIdle()
+        }
+    }
+
+    fun pauseInstance(instanceId: String) {
+        scope.launch {
+            val current = running[instanceId] ?: return@launch
+            val ok = if (current.backend == RuntimeBackend.SHIZUKU) {
+                shizukuManager.withRuntimeService { it.pauseInstance(current.handle) }.isSuccess
+            } else {
+                VineRuntime.pauseInstance(current.handle)
+                true
+            }
+            if (ok) {
+                statusFlows[instanceId]?.value = VMStatus.PAUSED
+                instanceRepo.updateStatus(instanceId, VMStatus.PAUSED)
+            }
+        }
+    }
+
+    fun resumeInstance(instanceId: String) {
+        scope.launch {
+            val current = running[instanceId] ?: return@launch
+            val ok = if (current.backend == RuntimeBackend.SHIZUKU) {
+                shizukuManager.withRuntimeService { it.resumeInstance(current.handle) }.isSuccess
+            } else {
+                VineRuntime.resumeInstance(current.handle)
+                true
+            }
+            if (ok) {
+                statusFlows[instanceId]?.value = VMStatus.RUNNING
+                instanceRepo.updateStatus(instanceId, VMStatus.RUNNING)
+            }
+        }
+    }
+
+    suspend fun scanSystemComponents(instanceId: String): Result<List<SystemComponent>> {
+        val current = running[instanceId] ?: return Result.failure(IllegalStateException("实例未运行"))
+        return if (current.backend == RuntimeBackend.SHIZUKU) {
+            shizukuManager.withRuntimeService { service -> SystemComponents.parse(service.scanSystemComponents(current.handle)) }
+        } else {
+            runCatching { SystemComponents.scan(File(current.storagePath, "rootfs_mnt")) }
+        }
+    }
+
+    suspend fun setSystemComponentEnabled(instanceId: String, relativePath: String, enabled: Boolean): Result<Boolean> {
+        val current = running[instanceId] ?: return Result.failure(IllegalStateException("实例未运行"))
+        return if (current.backend == RuntimeBackend.SHIZUKU) {
+            shizukuManager.withRuntimeService { service ->
+                service.setSystemComponentEnabled(current.handle, relativePath, enabled)
+            }
+        } else {
+            runCatching { SystemComponents.toggle(File(current.storagePath, "rootfs_mnt"), relativePath, enabled) }
         }
     }
 
@@ -294,6 +357,7 @@ class VineVMManager @Inject constructor(
                     0 -> VMStatus.STOPPED
                     1 -> VMStatus.BOOTING
                     2 -> VMStatus.RUNNING
+                    4 -> VMStatus.PAUSED
                     else -> VMStatus.ERROR
                 }
                 if (newStatus != flow.value) {

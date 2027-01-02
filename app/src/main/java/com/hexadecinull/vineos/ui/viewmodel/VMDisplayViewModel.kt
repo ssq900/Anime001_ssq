@@ -83,6 +83,12 @@ class VMDisplayViewModel @Inject constructor(private val vmManager: VineVMManage
         VineRuntime.detachSurface(handle)
     }
 
+    // 切换到悬浮窗运行前先释放当前页面持有的 Surface，避免两个 Surface 同时抢占渲染循环
+    fun detachSurfaceForFloating() {
+        onSurfaceDestroyed()
+        instanceHandle = 0L
+    }
+
     fun sendTouch(action: Int, x: Float, y: Float) {
         val id = instanceId ?: return
         vmManager.sendTouch(id, action, x, y)

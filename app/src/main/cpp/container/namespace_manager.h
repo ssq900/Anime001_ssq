@@ -22,6 +22,7 @@ struct ContainerConfig {
     std::string qemu_arm_path;      // Path to the static qemu-arm binary
     // Opened by the app process and passed over Binder so the shell-hosted runtime never needs to traverse app-private storage
     int rootfs_image_fd = -1;
+    bool recovery_mode = false;      // Boot guest init with androidboot.mode=recovery
 };
 
 enum class ContainerStatus {
@@ -51,6 +52,10 @@ public:
 
     // Force-kills the container immediately.
     void kill_now();
+
+    // Pause/resume guest init via SIGSTOP/SIGCONT.
+    bool pause();
+    bool resume();
 
     ContainerStatus status() const { return status_; }
 
@@ -107,6 +112,8 @@ public:
 
     void stop_container(int64_t handle);
     void kill_container(int64_t handle);
+    bool pause_container(int64_t handle);
+    bool resume_container(int64_t handle);
 
     // Returns nullptr if the handle is invalid.
     Container* get_container(int64_t handle);
